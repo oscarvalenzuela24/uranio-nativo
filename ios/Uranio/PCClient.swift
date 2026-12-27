@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Observation
 import SwiftUI
@@ -18,8 +19,16 @@ final class PCClient {
         didSet { Keychain.write("pc.code", code) }
     }
     private(set) var status = ""
+    /// Vinculación leída de un QR, a la espera de que la confirmes.
+    var pending: Pairing?
 
     var isPaired: Bool { !address.isEmpty && !code.isEmpty }
+
+    func pair(_ pairing: Pairing) {
+        address = pairing.address
+        code = pairing.code
+        status = "Vinculada"
+    }
 
     private struct Payload: Encodable {
         let tasks: [TaskItem]
@@ -52,8 +61,9 @@ final class PCClient {
                                   schedule: school.blocks,
                                   exams: school.upcomingExams,
                                   grades: grades,
-                                  absences: school.absences.filter { $0.count > 0 })
+                                  absences: school.absences)
             let body = try encoder.encode(payload)
+            try await verify()
             var request = try request("/api/sync")
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -66,6 +76,7 @@ final class PCClient {
     }
 
     func upload(file: URL, name: String, kind: String) async throws {
+        try await verify()
         var request = try request("/api/upload", ["kind": kind, "name": name])
         request.httpMethod = "PUT"
         request.timeoutInterval = 600
@@ -74,6 +85,7 @@ final class PCClient {
     }
 
     func upload(data: Data, name: String, kind: String) async throws {
+        try await verify()
         var request = try request("/api/upload", ["kind": kind, "name": name])
         request.httpMethod = "PUT"
         request.timeoutInterval = 600
@@ -82,6 +94,7 @@ final class PCClient {
     }
 
     func outbox() async throws -> [RemoteFile] {
+        try await verify()
         let (data, response) = try await URLSession.shared.data(for: try request("/api/outbox"))
         try check(response)
         return try JSONDecoder().decode([RemoteFile].self, from: data)
@@ -89,6 +102,7 @@ final class PCClient {
 
     /// Guarda en Documentos/Recibidos, visible desde la app Archivos.
     func download(_ name: String) async throws -> URL {
+        try await verify()
         var request = try request("/api/outbox/file", ["name": name])
         request.timeoutInterval = 600
         let (temporary, response) = try await URLSession.shared.download(for: request)
@@ -99,6 +113,22 @@ final class PCClient {
         try? FileManager.default.removeItem(at: target)
         try FileManager.default.moveItem(at: temporary, to: target)
         return target
+    }
+
+    /// La PC demuestra que conoce el código antes de recibirlo: en otra red,
+    /// un equipo con la misma dirección no puede quedarse con tus datos.
+    private func verify() async throws {
+        let nonce = UUID().uuidString
+        var hello = try request("/api/hello", ["nonce": nonce])
+        hello.setValue(nil, forHTTPHeaderField: "X-Uranio-Code")
+        let (data, response) = try await URLSession.shared.data(for: hello)
+        try check(response)
+        let proof = try JSONDecoder().decode([String: String].self, from: data)["proof"]
+        let key = SymmetricKey(data: Data(code.trimmingCharacters(in: .whitespaces).lowercased().utf8))
+        let expected = HMAC<SHA256>.authenticationCode(for: Data("uranio:\(nonce)".utf8), using: key)
+            .map { String(format: "%02x", $0) }
+            .joined()
+        guard proof == expected else { throw AppError("Ese equipo no es tu PC vinculada.") }
     }
 
     private func request(_ path: String, _ query: [String: String] = [:]) throws -> URLRequest {
@@ -119,43 +149,5 @@ final class PCClient {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status == 401 { throw AppError("El código no coincide con el de la PC.") }
         guard status == 200 else { throw AppError("La PC respondió con error \(status).") }
-    }
-}
-
-struct PCView: View {
-    @Environment(PCClient.self) private var pc
-    @Environment(TaskStore.self) private var tasks
-    @Environment(AgendaStore.self) private var agenda
-    @Environment(SchoolStore.self) private var school
-
-    var body: some View {
-        @Bindable var pc = pc
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Dirección (192.168.1.20:8787)", text: $pc.address)
-                        .keyboardType(.numbersAndPunctuation)
-                    TextField("Código", text: $pc.code)
-                } header: {
-                    Text("Vincular")
-                } footer: {
-                    Text("Los dos datos aparecen en el dashboard de la PC. Usa solo tu Wi-Fi de confianza: la conexión no va cifrada.")
-                }
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-
-                Section {
-                    Button("Sincronizar ahora", systemImage: "arrow.triangle.2.circlepath") {
-                        Task {
-                            await agenda.load(ask: true)
-                            await pc.sync(tasks: tasks.tasks, agenda: agenda, school: school.data)
-                        }
-                    }
-                    .disabled(!pc.isPaired)
-                    if !pc.status.isEmpty { Text(pc.status).foregroundStyle(.secondary) }
-                }
-            }
-            .navigationTitle("PC")
-        }
     }
 }

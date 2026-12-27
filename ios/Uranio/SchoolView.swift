@@ -8,26 +8,39 @@ struct SchoolView: View {
     @State private var importing = false
     @State private var message = ""
 
+    private var absences: Int { school.data.absences.reduce(0) { $0 + $1.count } }
+
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    TimelineView(.periodic(from: .now, by: 30)) { context in
-                        LiveClassView(now: context.date)
+            ZStack {
+                Aurora()
+                ScrollView {
+                    VStack(spacing: 14) {
+                        NowCard()
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible())], spacing: 14) {
+                            NavigationLink { ScheduleView() } label: {
+                                tile("Horario", "\(school.data.subjects.count) materias", "calendar.day.timeline.left", .blue)
+                            }
+                            NavigationLink { GradesView() } label: {
+                                tile("Notas", "\(school.data.grades.filter { !$0.parts.isEmpty }.count) con rubros", "chart.bar.fill", .green)
+                            }
+                            NavigationLink { AbsencesView() } label: {
+                                tile("Asistencia", "\(absences) faltas", "person.badge.clock", .orange)
+                            }
+                            NavigationLink { ExamsView() } label: {
+                                tile("Exámenes", "\(school.data.upcomingExams.count) próximos", "graduationcap.fill", .pink)
+                            }
+                        }
+                        .buttonStyle(.plain)
+
+                        Button("Importar respaldo de la Uranio anterior", systemImage: "square.and.arrow.down") {
+                            confirming = true
+                        }
+                        .buttonStyle(.glass)
+                        .padding(.top, 10)
+                        if !message.isEmpty { Text(message).font(.caption).foregroundStyle(.secondary) }
                     }
-                }
-                Section {
-                    NavigationLink { ScheduleView() } label: { Label("Horario", systemImage: "calendar.day.timeline.left") }
-                    NavigationLink { GradesView() } label: { Label("Calificaciones", systemImage: "percent") }
-                    NavigationLink { AbsencesView() } label: { Label("Asistencia", systemImage: "person.badge.clock") }
-                    NavigationLink { ExamsView() } label: { Label("Exámenes", systemImage: "graduationcap") }
-                }
-                Section {
-                    Button("Importar respaldo de la Uranio anterior", systemImage: "square.and.arrow.down") {
-                        confirming = true
-                    }
-                } footer: {
-                    Text(message)
+                    .padding(.horizontal)
                 }
             }
             .navigationTitle("Escuela")
@@ -39,6 +52,17 @@ struct SchoolView: View {
                 if case .success(let url) = result { restore(url) }
             }
         }
+    }
+
+    private func tile(_ title: String, _ detail: String, _ symbol: String, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Image(systemName: symbol).font(.title).foregroundStyle(color.gradient)
+            Spacer(minLength: 8)
+            Text(title).font(.headline)
+            Text(detail).font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(minHeight: 100)
+        .card(color)
     }
 
     private func restore(_ url: URL) {
@@ -55,39 +79,6 @@ struct SchoolView: View {
     }
 }
 
-private struct LiveClassView: View {
-    @Environment(SchoolStore.self) var school
-    let now: Date
-
-    var body: some View {
-        let exams = school.data.exams(on: now)
-        let parts = Calendar.current.dateComponents([.weekday, .hour, .minute], from: now)
-        let minute = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
-        let today = school.data.blocks(on: (parts.weekday ?? 1) - 1)
-        let current = today.first { ClassBlock.minutes($0.start) <= minute && minute < ClassBlock.minutes($0.end) }
-        let next = today.first { !$0.isBreak && ClassBlock.minutes($0.start) > minute }
-
-        VStack(alignment: .leading, spacing: 4) {
-            if !exams.isEmpty {
-                Text("Hoy hay examen").font(.headline)
-                ForEach(exams) { exam in
-                    Text("\(exam.time) · \(exam.subject)")
-                }
-            } else if let current {
-                Text(current.isBreak ? "Receso" : current.subject).font(.headline)
-                Text("Quedan \(ClassBlock.minutes(current.end) - minute) min \(current.room)")
-                    .foregroundStyle(.secondary)
-            } else {
-                Text("Sin clase ahora").font(.headline)
-            }
-            if exams.isEmpty, let next {
-                Text("Sigue: \(next.subject) a las \(next.start)")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-        }
-    }
-}
-
 // MARK: - Horario
 
 private struct ScheduleView: View {
@@ -97,6 +88,8 @@ private struct ScheduleView: View {
     @State private var editing: ClassBlock?
     @State private var room = ""
 
+    private static let dayNames: [String] = ["Lun", "Mar", "Mié", "Jue", "Vie"]
+
     /// La próxima fecha (hoy incluido) que cae en el día elegido.
     private var date: Date {
         let today = Calendar.current.component(.weekday, from: .now) - 1
@@ -104,24 +97,23 @@ private struct ScheduleView: View {
     }
 
     var body: some View {
-        List {
-            Picker("Día", selection: $day) {
-                ForEach(Array(["Lun", "Mar", "Mié", "Jue", "Vie"].enumerated()), id: \.offset) { index, name in
-                    Text(name).tag(index + 1)
-                }
-            }
-            .pickerStyle(.segmented)
-
-            if school.data.exams(on: date).isEmpty {
-                ForEach(school.data.blocks(on: day)) { block in
-                    row(block)
-                }
-            } else {
-                Section("Día de examen: no hay horario regular") {
-                    ForEach(school.data.exams(on: date)) { exam in
-                        Text("\(exam.time) · \(exam.subject)")
+        ZStack {
+            Aurora()
+            ScrollView {
+                VStack(spacing: 10) {
+                    days
+                    let exams = school.data.exams(on: date)
+                    if exams.isEmpty {
+                        ForEach(school.data.blocks(on: day)) { block in
+                            row(block)
+                        }
+                    } else {
+                        ForEach(exams) { exam in
+                            Text("Examen \(exam.time) · \(exam.subject)").font(.headline).card(.orange)
+                        }
                     }
                 }
+                .padding(.horizontal)
             }
         }
         .navigationTitle("Horario")
@@ -136,26 +128,50 @@ private struct ScheduleView: View {
         }
     }
 
+    private var days: some View {
+        HStack(spacing: 8) {
+            ForEach(1...5, id: \.self) { number in
+                Button(Self.dayNames[number - 1]) {
+                    withAnimation(.spring) { day = number }
+                }
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .glassEffect(day == number ? Glass.regular.tint(.blue) : Glass.regular, in: .capsule)
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
     private func row(_ block: ClassBlock) -> some View {
-        Button {
+        let color = block.isBreak ? Color.gray : Theme.color(block.subject)
+        let slot = school.data.blocks.current(at: .now)
+        let detail = [block.teacher, block.room].filter { !$0.isEmpty }.joined(separator: " · ")
+        return Button {
             guard !block.isBreak else { return }
             room = block.room
             editing = block
         } label: {
-            HStack(alignment: .top, spacing: 12) {
-                Text("\(block.start)\n\(block.end)")
-                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                    .frame(width: 44, alignment: .leading)
-                VStack(alignment: .leading) {
-                    Text(block.isBreak ? "Receso" : block.subject)
-                        .foregroundStyle(block.isBreak ? Color.secondary : Color.primary)
-                    let detail = [block.teacher, block.room].filter { !$0.isEmpty }.joined(separator: " · ")
-                    if !detail.isEmpty {
-                        Text(detail).font(.caption).foregroundStyle(.secondary)
-                    }
+            HStack(spacing: 12) {
+                VStack(alignment: .trailing) {
+                    Text(block.start).font(.subheadline.weight(.bold))
+                    Text(block.end).font(.caption2).foregroundStyle(.secondary)
                 }
+                .monospacedDigit()
+                .frame(width: 46, alignment: .trailing)
+                Capsule().fill(color.gradient).frame(width: 4)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(block.isBreak ? "Receso" : block.subject).font(.subheadline.weight(.semibold))
+                        .multilineTextAlignment(.leading)
+                    if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary) }
+                }
+                Spacer(minLength: 0)
+                if slot?.block.id == block.id { Pill(text: "Ahora", color: .green) }
             }
+            .fixedSize(horizontal: false, vertical: true)
+            .card(block.isBreak ? nil : color)
         }
+        .buttonStyle(.plain)
     }
 
     private func saveRoom() {

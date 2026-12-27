@@ -8,20 +8,26 @@ struct GradesView: View {
     @State private var name = ""
 
     var body: some View {
-        List {
-            ForEach(school.data.grades) { course in
-                NavigationLink {
-                    CourseView(id: course.id)
-                } label: {
-                    HStack {
-                        Text(course.subject)
-                        Spacer()
-                        Text(course.average.map { String(format: "%.1f", $0) } ?? "—")
-                            .foregroundStyle(.secondary)
+        ZStack {
+            Aurora()
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible())], spacing: 14) {
+                    ForEach(school.data.grades) { course in
+                        NavigationLink {
+                            CourseView(id: course.id)
+                        } label: {
+                            tile(course)
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            Button("Borrar materia", role: .destructive) {
+                                school.update { $0.grades.removeAll { $0.id == course.id } }
+                            }
+                        }
                     }
                 }
+                .padding(.horizontal)
             }
-            .onDelete { offsets in school.update { $0.grades.remove(atOffsets: offsets) } }
         }
         .navigationTitle("Calificaciones")
         .toolbar { Button("Agregar materia", systemImage: "plus") { adding = true } }
@@ -34,6 +40,19 @@ struct GradesView: View {
             }
             Button("Cancelar", role: .cancel) { name = "" }
         }
+    }
+
+    private func tile(_ course: CourseGrade) -> some View {
+        let color = Theme.color(course.subject)
+        return VStack(spacing: 10) {
+            Ring(progress: (course.average ?? 0) / 100, color: color) {
+                Text(course.average.map { String(format: "%.0f", $0) } ?? "—").font(.title2.bold())
+            }
+            Text(course.subject).font(.caption.weight(.semibold)).multilineTextAlignment(.center)
+                .lineLimit(2, reservesSpace: true)
+        }
+        .frame(maxWidth: .infinity)
+        .card(color)
     }
 }
 
@@ -73,6 +92,7 @@ private struct CourseView: View {
                     .disabled(course.defined >= 100)
                 }
             }
+            .auroraList()
             .navigationTitle(course.subject)
             .sheet(item: $editing) { part in
                 PartEditor(part: part, available: 100 - course.parts.filter { $0.id != part.id }.reduce(0) { $0 + $1.weight }) { saved in
@@ -156,25 +176,20 @@ struct AbsencesView: View {
     @State private var name = ""
 
     var body: some View {
-        List {
-            ForEach(school.data.absences) { absence in
-                VStack(alignment: .leading, spacing: 8) {
-                    Stepper(value: binding(absence, \.count), in: 0...999) {
-                        VStack(alignment: .leading) {
-                            Text(absence.subject)
-                            Text("\(absence.count) de \(absence.limit) faltas")
-                                .font(.caption).foregroundStyle(color(absence))
-                        }
+        ZStack {
+            Aurora()
+            ScrollView {
+                VStack(spacing: 12) {
+                    ForEach(school.data.absences) { absence in
+                        row(absence)
                     }
-                    ProgressView(value: min(1, absence.used)).tint(color(absence))
-                    Stepper("Límite: \(absence.limit)", value: binding(absence, \.limit), in: 1...200)
-                        .font(.caption)
                 }
+                .padding(.horizontal)
             }
-            .onDelete { offsets in school.update { $0.absences.remove(atOffsets: offsets) } }
         }
         .navigationTitle("Asistencia")
         .toolbar { Button("Agregar materia", systemImage: "plus") { adding = true } }
+        .sensoryFeedback(.impact, trigger: school.data.absences.reduce(0) { $0 + $1.count })
         .alert("Nueva materia", isPresented: $adding) {
             TextField("Nombre", text: $name)
             Button("Agregar") {
@@ -192,14 +207,40 @@ struct AbsencesView: View {
         return .green
     }
 
-    private func binding(_ absence: Absence, _ key: WritableKeyPath<Absence, Int>) -> Binding<Int> {
-        Binding(get: { absence[keyPath: key] }, set: { value in
+    private func row(_ absence: Absence) -> some View {
+        HStack(spacing: 14) {
+            Ring(progress: absence.used, color: color(absence), size: 62) {
+                Text("\(absence.count)").font(.title3.bold()).contentTransition(.numericText())
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(absence.subject).font(.subheadline.weight(.semibold))
+                Menu("Límite: \(absence.limit)") {
+                    ForEach([4, 6, 8, 10, 12, 15, 18, 20, 25, 30], id: \.self) { value in
+                        Button("\(value) faltas") { set(absence, \.limit, value) }
+                    }
+                    Button("Borrar materia", role: .destructive) {
+                        school.update { $0.absences.removeAll { $0.id == absence.id } }
+                    }
+                }
+                .font(.caption)
+            }
+            Spacer(minLength: 0)
+            Button("Quitar falta", systemImage: "minus") { set(absence, \.count, max(0, absence.count - 1)) }
+                .labelStyle(.iconOnly).buttonStyle(.glass)
+            Button("Sumar falta", systemImage: "plus") { set(absence, \.count, absence.count + 1) }
+                .labelStyle(.iconOnly).buttonStyle(.glassProminent).tint(color(absence))
+        }
+        .card(color(absence))
+    }
+
+    private func set(_ absence: Absence, _ key: WritableKeyPath<Absence, Int>, _ value: Int) {
+        withAnimation(.spring) {
             school.update { data in
                 if let index = data.absences.firstIndex(where: { $0.id == absence.id }) {
                     data.absences[index][keyPath: key] = value
                 }
             }
-        })
+        }
     }
 }
 
@@ -226,6 +267,7 @@ struct ExamsView: View {
                 }
             }
         }
+        .auroraList()
         .navigationTitle("Exámenes")
         .toolbar { Button("Agregar examen", systemImage: "plus") { adding = true } }
         .sheet(isPresented: $adding) { AddExamView() }

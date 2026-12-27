@@ -39,6 +39,7 @@ struct FilesView: View {
             }
             if !status.isEmpty { Text(status).foregroundStyle(.secondary) }
         }
+        .auroraList()
         .navigationTitle("Archivos")
         .refreshable { await reload() }
         .task { await reload() }

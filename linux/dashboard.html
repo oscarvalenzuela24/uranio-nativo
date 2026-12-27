@@ -4,165 +4,280 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Uranio</title>
 <style>
-  * { box-sizing: border-box; margin: 0; }
-  body { font: 14px "SF Pro Text", system-ui, sans-serif; color: #f2f2f7; min-height: 100vh; padding: 24px;
-         background: radial-gradient(at 15% 0%, #24305e, transparent 55%), radial-gradient(at 90% 100%, #3b1f52, transparent 55%), #0d0d12; }
-  header { display: flex; align-items: baseline; gap: 14px; margin-bottom: 18px; }
-  h1 { font-size: 28px; } header span { color: #8e8e93; }
-  main { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 16px; }
-  section { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12); border-radius: 20px; padding: 16px 18px; max-height: 420px; overflow: auto; }
-  h2 { font-size: 15px; margin-bottom: 10px; display: flex; justify-content: space-between; }
-  h2 small { color: #8e8e93; font-weight: 400; }
-  h3 { font-size: 12px; color: #0a84ff; margin: 12px 0 4px; }
-  h3::first-letter { text-transform: uppercase; }
-  li { list-style: none; padding: 7px 0; border-bottom: 1px solid rgba(255,255,255,.07); }
-  ul { padding: 0; }
-  a { color: inherit; text-decoration: none; } li a:hover { color: #0a84ff; }
-  .sub { color: #8e8e93; font-size: 12px; } .late { color: #ff453a; }
-  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-  .grid a { aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: rgba(255,255,255,.08); display: grid; place-items: center; font-size: 11px; padding: 0; text-align: center; word-break: break-all; }
-  .grid img { width: 100%; height: 100%; object-fit: cover; }
-  .links { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .links a { padding: 16px; border-radius: 14px; font-weight: 600; }
-  #drop { display: block; border: 1px dashed rgba(255,255,255,.3); border-radius: 14px; padding: 18px; text-align: center; color: #aeaeb2; cursor: pointer; margin-bottom: 8px; }
-  #drop.over { border-color: #0a84ff; color: #fff; }
-  code { font-size: 20px; user-select: all; }
-  .empty { color: #8e8e93; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root { --muted: #9a9aa8; --line: rgba(255,255,255,.11); --glass: rgba(255,255,255,.065); --blue: #0a84ff; }
+  body { font: 14px "SF Pro Text", Inter, system-ui, sans-serif; color: #f5f5f7; background: #08080f; height: 100vh; overflow: hidden; display: flex; }
+  .aurora { position: fixed; inset: -30%; z-index: -1; filter: blur(60px);
+    background: radial-gradient(at 25% 25%, #27336b, transparent 42%), radial-gradient(at 75% 30%, #4a1f66, transparent 40%),
+                radial-gradient(at 70% 80%, #5a1540, transparent 38%), radial-gradient(at 20% 80%, #06384a, transparent 40%);
+    animation: drift 26s ease-in-out infinite alternate; }
+  @keyframes drift { to { transform: translate(4%, -3%) rotate(8deg) scale(1.08); } }
+  nav { width: 218px; flex: none; padding: 20px 12px; display: flex; flex-direction: column; gap: 3px; background: rgba(10,10,18,.55); border-right: 1px solid var(--line); backdrop-filter: blur(30px); overflow-y: auto; }
+  nav h1 { font-size: 21px; padding: 0 10px 14px; }
+  nav a { display: flex; gap: 10px; align-items: center; padding: 9px 10px; border-radius: 11px; color: #d8d8e0; text-decoration: none; }
+  nav a i { font-style: normal; width: 20px; text-align: center; }
+  nav a:hover { background: var(--glass); }
+  nav a.on { background: linear-gradient(135deg, #0a84ff, #5e5ce6); color: #fff; font-weight: 600; }
+  nav .foot { margin-top: auto; padding-top: 14px; }
+  nav .foot a { font-size: 12px; color: var(--muted); padding: 6px 10px; }
+  main { flex: 1; overflow-y: auto; padding: 28px 32px 48px; }
+  .head { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 20px; gap: 12px; }
+  .head h2 { font-size: 34px; letter-spacing: -.5px; }
+  .muted, .head p { color: var(--muted); }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; align-items: start; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 16px; }
+  .card { background: var(--glass); border: 1px solid var(--line); border-radius: 24px; padding: 18px 20px; backdrop-filter: blur(24px);
+          box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 12px 32px rgba(0,0,0,.25); animation: rise .35s ease both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+  .card h3 { font-size: 15px; margin-bottom: 10px; }
+  .stat b { display: block; font-size: 38px; margin-top: 4px; }
+  .row { display: flex; gap: 12px; align-items: center; padding: 9px 0; border-top: 1px solid var(--line); }
+  .row:first-of-type { border-top: 0; }
+  .row > div:not(.bar) { flex: 1; min-width: 0; }
+  .row a { color: inherit; }
+  .bar { width: 4px; align-self: stretch; border-radius: 3px; background: var(--c, var(--blue)); flex: none; }
+  .title { font-weight: 600; overflow-wrap: anywhere; }
+  .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .pill { font-size: 11px; font-weight: 700; padding: 4px 9px; border-radius: 20px; background: color-mix(in srgb, var(--c) 22%, transparent); color: var(--c); white-space: nowrap; }
+  .now { display: flex; gap: 22px; align-items: center; margin-bottom: 16px; background: linear-gradient(120deg, color-mix(in srgb, var(--c) 30%, transparent), var(--glass)); }
+  .now .over { color: var(--c); font-weight: 700; font-size: 12px; letter-spacing: .5px; }
+  .now .big { font-size: 26px; font-weight: 700; margin: 3px 0; }
+  .ring { --p: 0; width: 92px; height: 92px; border-radius: 50%; flex: none; display: grid; place-items: center; position: relative; font-size: 22px; font-weight: 700;
+          background: conic-gradient(var(--c) calc(var(--p) * 1%), color-mix(in srgb, var(--c) 20%, transparent) 0); }
+  .ring::before { content: ""; position: absolute; inset: 9px; border-radius: 50%; background: #14141f; }
+  .ring span { position: relative; }
+  .center { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .week { display: grid; grid-template-columns: repeat(5, minmax(140px, 1fr)); gap: 10px; overflow-x: auto; }
+  .week h3 { text-align: center; color: var(--muted); margin-bottom: 8px; }
+  .week h3.today { color: var(--blue); }
+  .block { border-radius: 14px; padding: 10px; margin-bottom: 8px; background: color-mix(in srgb, var(--c) 22%, transparent); border-left: 3px solid var(--c); }
+  .block.now-block { outline: 2px solid #fff; }
+  .photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .photos button { aspect-ratio: 1; border: 0; border-radius: 18px; overflow: hidden; background: var(--glass); color: #fff; cursor: pointer; word-break: break-all; padding: 0; }
+  .photos img { width: 100%; height: 100%; object-fit: cover; transition: transform .2s; }
+  .photos button:hover img { transform: scale(1.06); }
+  .button { border: 0; border-radius: 20px; padding: 9px 16px; font: inherit; font-weight: 600; color: #fff; background: var(--blue); cursor: pointer; }
+  .drop { display: block; border: 2px dashed rgba(255,255,255,.25); border-radius: 24px; padding: 34px; text-align: center; color: var(--muted); cursor: pointer; margin-bottom: 16px; }
+  .drop.over { border-color: var(--blue); color: #fff; background: rgba(10,132,255,.12); }
+  .qr { background: #fff; border-radius: 22px; padding: 12px; width: 240px; height: 240px; }
+  .qr img { width: 100%; height: 100%; }
+  ol { padding-left: 20px; line-height: 2; }
+  code { font-size: 17px; user-select: all; }
+  #light { position: fixed; inset: 0; background: rgba(0,0,0,.92); display: none; place-items: center; z-index: 5; cursor: zoom-out; }
+  #light img { max-width: 92vw; max-height: 92vh; border-radius: 12px; }
+  @media (max-width: 720px) { nav { width: 62px; } nav span, nav h1, nav .foot { display: none; } main { padding: 18px; } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
 </style>
-<header><h1>Uranio</h1><span id="synced">Conectando…</span></header>
-<main>
-  <section><h2>Tareas <small id="tasks-n"></small></h2><ul id="tasks"></ul></section>
-  <section><h2>Hoy en la escuela</h2><ul id="today"></ul></section>
-  <section><h2>Exámenes</h2><ul id="exams"></ul></section>
-  <section><h2>Notas y faltas</h2><ul id="grades"></ul></section>
-  <section><h2>Calendario</h2><div id="events"></div></section>
-  <section><h2>Recordatorios</h2><ul id="reminders"></ul></section>
-  <section><h2>Fotos <small id="fotos-n"></small></h2><div class="grid" id="fotos"></div></section>
-  <section><h2>Archivos del iPhone</h2><ul id="archivos"></ul></section>
-  <section><h2>Enviar al iPhone</h2>
-    <label id="drop">Suelta archivos aquí o haz clic<input id="pick" type="file" multiple hidden></label>
-    <ul id="outbox"></ul></section>
-  <section><h2>Accesos</h2><div class="links">
-    <a style="background:#1f8f4e" href="https://web.whatsapp.com" target="_blank" rel="noopener">WhatsApp</a>
-    <a style="background:#b0307a" href="https://www.instagram.com" target="_blank" rel="noopener">Instagram</a>
-    <a style="background:#1d7a4a" href="https://classroom.google.com" target="_blank" rel="noopener">Classroom</a>
-    <a style="background:#1a67c9" href="https://www.icloud.com" target="_blank" rel="noopener">iCloud</a>
-  </div></section>
-  <section><h2>Vincular iPhone</h2>
-    <p class="sub">Dirección</p><p><code id="address"></code></p><br>
-    <p class="sub">Código</p><p><code id="code"></code></p></section>
-</main>
+<div class="aurora"></div>
+<nav id="nav"></nav>
+<main id="view"></main>
+<div id="light"><img alt=""></div>
 <script>
 const $ = id => document.getElementById(id);
-// Los datos vienen de fuera: siempre textContent, nunca innerHTML.
-function el(tag, text, cls) {
-  const e = document.createElement(tag);
-  if (text != null) e.textContent = text;
-  if (cls) e.className = cls;
-  return e;
+// Los datos vienen de fuera: siempre texto, nunca innerHTML.
+function el(spec, ...children) {
+  const [tag, ...classes] = spec.split(".");
+  const node = document.createElement(tag || "div");
+  if (classes.length) node.className = classes.join(" ");
+  if (children.length && children[0]?.constructor === Object) {
+    const { color, p, ...props } = children.shift();
+    Object.assign(node, props);
+    if (color) node.style.setProperty("--c", color);
+    if (p != null) node.style.setProperty("--p", p);
+  }
+  node.append(...children.filter(c => c != null && c !== false));
+  return node;
 }
-function fill(id, items, make, empty) {
-  $(id).replaceChildren(...(items.length ? items.map(make) : [el("li", empty, "empty")]));
-}
+
+const palette = ["#0a85ff", "#bf59f2", "#ff385e", "#ff9e0a", "#30d159", "#40c7e0", "#5e5ce6", "#ffd60a"];
+const color = name => palette[[...(name || "")].reduce((sum, c) => sum + c.codePointAt(0), 0) % palette.length];
+const fmt = (d, opts) => new Date(d).toLocaleString("es", opts);
+const day = d => fmt(d, { weekday: "long", day: "numeric", month: "long" });
+const hour = d => fmt(d, { hour: "2-digit", minute: "2-digit" });
+const todayKey = () => new Date().toLocaleDateString("sv");
 const size = n => n < 1048576 ? `${Math.ceil(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`;
-const day = d => new Date(d).toLocaleDateString("es", { weekday: "long", day: "numeric", month: "long" });
-const hour = d => new Date(d).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
-const when = d => d ? `${day(d)}, ${hour(d)}` : "Sin fecha";
+const minutes = t => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
 const fileUrl = (kind, name) => `/local/file?kind=${kind}&name=${encodeURIComponent(name)}`;
 const safeLink = u => /^https:\/\//.test(u || "") ? u : null;
+const daysLeft = key => Math.round((new Date(key + "T00:00") - new Date(todayKey() + "T00:00")) / 86400000);
 
-function row(title, sub, href, late) {
-  const li = el("li");
-  const head = el(href ? "a" : "div", title);
-  if (href) { head.href = href; head.target = "_blank"; head.rel = "noopener"; }
-  li.append(head, el("div", sub, late ? "sub late" : "sub"));
-  return li;
+let state = {};
+const list = key => state[key] || [];
+const pending = () => list("tasks").filter(t => !t.done).sort((a, b) => (a.due || "9").localeCompare(b.due || "9"));
+const nextExams = () => list("exams").filter(x => x.date >= todayKey()).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+const classesOn = weekday => list("schedule").filter(b => b.day === weekday).sort((a, b) => a.order - b.order);
+
+function card(title, ...children) { return el(".card", el("h3", title), ...children); }
+function rows(items, make, empty) { return items.length ? items.map(make) : [el("p.muted", empty)]; }
+function row(title, sub, tint, extra, href) {
+  const head = href ? el("a.title", { href, target: "_blank", rel: "noopener", textContent: title }) : el(".title", title);
+  return el(".row", tint && el(".bar", { color: tint }), el("", head, sub && el(".sub", sub)), extra);
+}
+function duePill(due) {
+  const left = new Date(due) - new Date();
+  const text = left < 0 ? "Atrasada" : left < 86400000 ? "Hoy" : `${Math.ceil(left / 86400000)} días`;
+  return el("span.pill", { color: left < 0 ? "#ff453a" : left < 86400000 ? "#ff9f0a" : "#40c8e0" }, text);
+}
+const taskRow = t => row(t.title, [t.course || "Personal", t.due && `${day(t.due)}, ${hour(t.due)}`].filter(Boolean).join(" · "),
+  color(t.course), t.due && duePill(t.due), safeLink(t.link));
+
+function nowCard() {
+  const now = new Date(), minute = now.getHours() * 60 + now.getMinutes();
+  const exam = list("exams").find(x => x.date === todayKey());
+  const today = classesOn(now.getDay());
+  const current = today.find(b => minutes(b.start) <= minute && minute < minutes(b.end));
+  const next = today.find(b => !b.isBreak && minutes(b.start) > minute);
+  let info;
+  if (exam) info = ["#ff9f0a", 100, "📝", "HOY HAY EXAMEN", exam.subject, `A las ${exam.time}`];
+  else if (current) {
+    const name = current.isBreak ? "Receso" : current.subject;
+    info = [color(name), 100 * (minute - minutes(current.start)) / (minutes(current.end) - minutes(current.start)),
+      `${minutes(current.end) - minute}′`, `AHORA ${current.room || ""}`, name, next ? `Sigue: ${next.subject} · ${next.start}` : `Hasta las ${current.end}`];
+  } else if (next) info = [color(next.subject), 0, "⏭", "SIGUIENTE CLASE", next.subject, `A las ${next.start} ${next.room || ""}`];
+  else info = ["#8e8e93", 0, "🌙", "HOY", "Sin más clases", "Descansa"];
+  const [tint, p, mark, over, title, under] = info;
+  return el(".card.now", { color: tint }, el(".ring", { color: tint, p }, el("span", mark)),
+    el("", el(".over", over), el(".big", title), el(".muted", under)));
 }
 
-function render(s) {
-  const tasks = (s.tasks || []).filter(t => !t.done)
-    .sort((a, b) => (a.due || "9").localeCompare(b.due || "9"));
-  $("tasks-n").textContent = tasks.length ? `${tasks.length} pendientes` : "";
-  fill("tasks", tasks, t => row(t.title, [t.course, when(t.due)].filter(Boolean).join(" · "),
-    safeLink(t.link), t.due && new Date(t.due) < new Date()), "Nada pendiente");
+const stat = (value, label) => el(".card.stat", el(".muted", label), el("b", String(value)));
 
-  const groups = new Map();
-  for (const e of s.events || []) {
-    if (new Date(e.end) < new Date()) continue;
-    const key = day(e.start);
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(e);
-  }
-  $("events").replaceChildren(...[...groups].flatMap(([name, list]) => {
-    const ul = el("ul");
-    ul.append(...list.map(e => row(e.title, e.allDay ? "Todo el día" : `${hour(e.start)} – ${hour(e.end)}`)));
-    return [el("h3", name), ul];
-  }));
-  if (!groups.size) $("events").append(el("p", "Sin eventos", "empty"));
+const views = {
+  inicio: ["✨", "Inicio", () => {
+    const hourNow = new Date().getHours();
+    const grades = list("grades").map(g => g.average).filter(a => a != null);
+    const exam = nextExams()[0];
+    const events = list("events").filter(e => new Date(e.start).toLocaleDateString("sv") === todayKey());
+    return [hourNow < 12 ? "Buenos días" : hourNow < 19 ? "Buenas tardes" : "Buenas noches", day(new Date()), [
+      nowCard(),
+      el(".tiles", stat(pending().length, "Entregas pendientes"),
+        stat(exam ? daysLeft(exam.date) : "—", exam ? `Días para ${exam.subject}` : "Sin exámenes"),
+        stat(list("absences").reduce((n, a) => n + a.count, 0), "Faltas"),
+        stat(grades.length ? (grades.reduce((a, b) => a + b, 0) / grades.length).toFixed(1) : "—", "Promedio")),
+      el("p", " "),
+      el(".cols",
+        card("Próximas entregas", ...rows(pending().slice(0, 5), taskRow, "Nada pendiente")),
+        card("Clases de hoy", ...rows(classesOn(new Date().getDay()), b => row(b.isBreak ? "Receso" : b.subject,
+          [`${b.start} – ${b.end}`, b.room].filter(Boolean).join(" · "), b.isBreak ? "#666" : color(b.subject)), "Hoy no hay clases")),
+        card("Hoy en tu calendario", ...rows(events, e => row(e.title, e.allDay ? "Todo el día" : `${hour(e.start)} – ${hour(e.end)}`, color(e.calendar)), "Sin eventos"))),
+    ]];
+  }],
+  tareas: ["✅", "Tareas", () => {
+    const limit = Date.now() + 7 * 86400000;
+    const soon = pending().filter(t => t.due && new Date(t.due) < limit);
+    const later = pending().filter(t => !soon.includes(t));
+    return ["Tareas", `${pending().length} pendientes`, [el(".cols",
+      card("Esta semana", ...rows(soon, taskRow, "Semana libre")),
+      card("Después", ...rows(later, taskRow, "Nada más")),
+      card("Entregadas", ...rows(list("tasks").filter(t => t.done).slice(-15).reverse(), t => row(t.title, t.course, "#30d158"), "Aún ninguna")))]];
+  }],
+  horario: ["🗓️", "Horario", () => {
+    const now = new Date(), minute = now.getHours() * 60 + now.getMinutes();
+    const names = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes"];
+    return ["Horario", "Tu semana", [list("schedule").length ? el(".week", ...names.map((name, i) => el("",
+      el(now.getDay() === i + 1 ? "h3.today" : "h3", name),
+      ...classesOn(i + 1).map(b => el(now.getDay() === i + 1 && minutes(b.start) <= minute && minute < minutes(b.end) ? ".block.now-block" : ".block",
+        { color: b.isBreak ? "#77778a" : color(b.subject) },
+        el(".title", b.isBreak ? "Receso" : b.subject),
+        el(".sub", `${b.start} – ${b.end}`),
+        (b.room || b.teacher) && el(".sub", [b.room, b.teacher].filter(Boolean).join(" · ")))))))
+      : card("Sin horario", el("p.muted", "Pégalo en el iPhone: Escuela › Horario."))]];
+  }],
+  notas: ["📊", "Notas", () => ["Calificaciones", "Promedio por materia", [list("grades").length
+    ? el(".tiles", ...list("grades").map(g => el(".card.center",
+        el(".ring", { color: color(g.subject), p: g.average || 0 }, el("span", g.average != null ? g.average.toFixed(0) : "—")),
+        el(".title", g.subject), el(".sub", g.outlook))))
+    : card("Sin rubros", el("p.muted", "Agrégalos en el iPhone: Escuela › Notas."))]]],
+  asistencia: ["🙋", "Asistencia", () => ["Asistencia", "Faltas contra el límite", [list("absences").length
+    ? el(".tiles", ...list("absences").map(a => {
+        const used = a.limit > 0 ? a.count / a.limit : 0;
+        const tint = used >= .8 ? "#ff453a" : used >= .5 ? "#ff9f0a" : "#30d158";
+        return el(".card.center", el(".ring", { color: tint, p: Math.min(100, used * 100) }, el("span", String(a.count))),
+          el(".title", a.subject), el(".sub", `Te quedan ${Math.max(0, a.limit - a.count)} de ${a.limit}`));
+      }))
+    : card("Sin materias", el("p.muted", "Aparecen al cargar tu horario en el iPhone."))]]],
+  examenes: ["🎓", "Exámenes", () => ["Exámenes", "Los que vienen", [nextExams().length
+    ? el(".tiles", ...nextExams().map(x => el(".card.center",
+        el(".ring", { color: "#ff9f0a", p: 100 - Math.min(14, daysLeft(x.date)) / 14 * 100 }, el("span", String(daysLeft(x.date)))),
+        el(".title", x.subject), el(".sub", `${day(x.date + "T12:00")} · ${x.time}`))))
+    : card("Todo tranquilo", el("p.muted", "No hay exámenes próximos."))]]],
+  agenda: ["📅", "Agenda", () => {
+    const groups = new Map();
+    for (const e of list("events")) {
+      if (new Date(e.end) < new Date()) continue;
+      const key = day(e.start);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(e);
+    }
+    return ["Agenda", "Del calendario de tu iPhone", [el(".cols",
+      card("Recordatorios", ...rows(list("reminders"), r => row(r.title, [r.list, r.due && day(r.due)].filter(Boolean).join(" · "), color(r.list)), "Sin recordatorios")),
+      ...[...groups].map(([name, events]) => card(name[0].toUpperCase() + name.slice(1),
+        ...events.map(e => row(e.title, e.allDay ? "Todo el día" : `${hour(e.start)} – ${hour(e.end)}`, color(e.calendar))))))]];
+  }],
+  fotos: ["🖼️", "Fotos", () => ["Fotos", `${list("fotos").length} recibidas`, [
+    list("fotos").length ? el(".photos", ...list("fotos").slice(0, 200).map(f => {
+      const url = fileUrl("fotos", f.name);
+      const image = /\.(jpe?g|png|gif|webp)$/i.test(f.name);
+      return el("button", { title: f.name, onclick: () => image ? zoom(url) : openFolder("fotos") },
+        image ? el("img", { src: url, loading: "lazy", alt: f.name }) : `▶ ${f.name}`);
+    })) : card("Sin fotos", el("p.muted", "En el iPhone: Compartir › Fotos."))], () => openFolder("fotos")]],
+  archivos: ["📁", "Archivos", () => {
+    const pick = el("input", { type: "file", multiple: true, hidden: true, onchange: e => send(e.target.files) });
+    const drop = el("label.drop", pick, "Suelta aquí lo que quieras mandar al iPhone, o haz clic");
+    drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+    drop.ondragleave = () => drop.classList.remove("over");
+    drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); send(e.dataTransfer.files); };
+    return ["Archivos", "En los dos sentidos", [drop, el(".cols",
+      card("Llegados del iPhone", ...rows(list("archivos"), f => row(f.name, size(f.size), color(f.name)), "Nada todavía")),
+      card("Esperando al iPhone", ...rows(list("outbox"), f => row(f.name, size(f.size), color(f.name)), "Nada pendiente")))],
+      () => openFolder("archivos")];
+  }],
+  vincular: ["📱", "Vincular iPhone", () => ["Vincular iPhone", "Los dos en la misma red Wi-Fi", [el(".cols",
+    el(".card.center", el(".qr", el("img", { src: "/local/qr.svg", alt: "Código QR de vinculación" })), el(".sub", "Contiene tu código: no lo compartas.")),
+    card("Cómo", el("ol", el("li", "Abre Uranio en el iPhone."), el("li", "Toca «Vincular tu PC» › «Escanear QR»."), el("li", "Listo: se sincroniza cada vez que la abres.")),
+      el("p.sub", "A mano · dirección"), el("p", el("code", state.address || "")), el("p.sub", "Código"), el("p", el("code", state.code || ""))),
+    card("Dynamic notch", el("p.muted", "Tus clases, exámenes, entregas y eventos se escriben en ~/.calendars/uranio.ics, y el notch muestra el siguiente.")))]]],
+};
 
-  fill("reminders", s.reminders || [], r => row(r.title, [r.list, r.due && when(r.due)].filter(Boolean).join(" · ")), "Sin recordatorios");
+function zoom(url) { $("light").firstElementChild.src = url; $("light").style.display = "grid"; }
+$("light").onclick = () => $("light").style.display = "none";
+const openFolder = kind => fetch(`/api/local/open?kind=${kind}`, { method: "POST", headers: { "X-Uranio-Local": "1" } });
 
-  const weekday = new Date().getDay();
-  const todayKey = new Date().toLocaleDateString("sv");
-  const todayExams = (s.exams || []).filter(x => x.date === todayKey);
-  const classes = (s.schedule || []).filter(b => b.day === weekday).sort((a, b) => a.order - b.order);
-  fill("today", todayExams.length
-      ? todayExams.map(x => ({ title: `Examen: ${x.subject}`, sub: x.time }))
-      : classes.map(b => ({ title: b.isBreak ? "Receso" : b.subject,
-          sub: [`${b.start} – ${b.end}`, b.room, b.teacher].filter(Boolean).join(" · ") })),
-    x => row(x.title, x.sub), "Sin clases hoy");
-  fill("exams", (s.exams || []).filter(x => x.date >= todayKey), x => row(x.subject, `${day(x.date + "T12:00")} · ${x.time}`), "Sin exámenes próximos");
-  fill("grades", [
-      ...(s.grades || []).map(g => ({ title: g.subject, sub: (g.average != null ? `Promedio ${g.average.toFixed(1)} · ` : "") + g.outlook })),
-      ...(s.absences || []).map(a => ({ title: a.subject, sub: `${a.count} de ${a.limit} faltas`, late: a.count >= a.limit * 0.8 })),
-    ], x => row(x.title, x.sub, null, x.late), "Sin datos todavía");
-
-  $("fotos-n").textContent = s.fotos.length || "";
-  $("fotos").replaceChildren(...s.fotos.slice(0, 60).map(f => {
-    const a = el("a");
-    a.href = fileUrl("fotos", f.name); a.target = "_blank"; a.title = f.name;
-    if (/\.(jpe?g|png|gif|webp)$/i.test(f.name)) {
-      const img = el("img"); img.src = a.href; img.loading = "lazy"; a.append(img);
-    } else a.textContent = f.name;
-    return a;
-  }));
-
-  for (const [id, kind] of [["archivos", "archivos"], ["outbox", "para-iphone"]])
-    fill(id, s[id], f => row(f.name, size(f.size), null), "Vacío");
-  [...$("archivos").querySelectorAll("li:not(.empty)")].forEach((li, i) => {
-    const a = el("a", s.archivos[i].name); a.href = fileUrl("archivos", s.archivos[i].name); a.download = s.archivos[i].name;
-    li.firstChild.replaceChildren(a);
-  });
-
-  $("address").textContent = s.address;
-  $("code").textContent = s.code;
+let shown = "";
+function render(force) {
+  const id = views[location.hash.slice(1)] ? location.hash.slice(1) : "inicio";
+  // Inicio y Horario cambian con el reloj; el resto, solo con datos nuevos.
+  const clock = id === "inicio" || id === "horario" ? Math.floor(Date.now() / 60000) : todayKey();
+  const key = `${id}|${clock}|${JSON.stringify(state)}`;
+  if (!force && key === shown) return;
+  shown = key;
+  const links = [["WhatsApp", "https://web.whatsapp.com"], ["Instagram", "https://www.instagram.com"],
+    ["Classroom", "https://classroom.google.com"], ["iCloud", "https://www.icloud.com"]];
+  $("nav").replaceChildren(el("h1", "Uranio"),
+    ...Object.entries(views).map(([name, [icon, label]]) => el(name === id ? "a.on" : "a", { href: "#" + name }, el("i", icon), el("span", label))),
+    el(".foot", ...links.map(([text, href]) => el("a", { href, target: "_blank", rel: "noopener" }, `${text} ↗`)),
+      el(".sub", state.syncedAt ? `iPhone: ${fmt(state.syncedAt * 1000, { weekday: "short", hour: "2-digit", minute: "2-digit" })}` : "iPhone sin conectar")));
+  const [title, subtitle, body, folder] = views[id][2]();
+  $("view").replaceChildren(el(".head", el("", el("h2", title), el("p", subtitle)),
+    folder && el("button.button", { onclick: folder }, "Abrir carpeta")), ...body);
 }
 
-let last = "";
 async function refresh() {
-  try {
-    const s = await (await fetch("/api/local/state")).json();
-    $("synced").textContent = s.syncedAt
-      ? "iPhone sincronizado: " + when(s.syncedAt * 1000) : "Aún no se ha conectado el iPhone";
-    const json = JSON.stringify(s);
-    if (json !== last) { last = json; render(s); }
-  } catch { $("synced").textContent = "Sin conexión con el servidor"; }
+  try { state = await (await fetch("/api/local/state")).json(); } catch { return; }
+  render();
 }
-
 async function send(files) {
   for (const f of files) {
-    $("synced").textContent = `Copiando ${f.name}…`;
     await fetch("/api/local/send?name=" + encodeURIComponent(f.name),
       { method: "PUT", headers: { "X-Uranio-Local": "1" }, body: f });
   }
   refresh();
 }
-$("pick").onchange = e => send(e.target.files);
-$("drop").ondragover = e => { e.preventDefault(); $("drop").classList.add("over"); };
-$("drop").ondragleave = () => $("drop").classList.remove("over");
-$("drop").ondrop = e => { e.preventDefault(); $("drop").classList.remove("over"); send(e.dataTransfer.files); };
-
+// Soltar un archivo fuera de la zona no debe sacarte del panel.
+addEventListener("dragover", e => e.preventDefault());
+addEventListener("drop", e => e.preventDefault());
+addEventListener("hashchange", () => { render(true); $("view").scrollTop = 0; });
 refresh();
-setInterval(refresh, 10000);
+setInterval(refresh, 5000);
 </script>
 </html>

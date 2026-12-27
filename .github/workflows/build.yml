@@ -17,7 +17,7 @@ jobs:
       - run: cd linux && python3 -m unittest
 
   ios:
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
 
@@ -31,7 +31,7 @@ jobs:
         run: |
           sqlite3 /tmp/anterior.db < ios/Tests/anterior.sql
           cd ios
-          swiftc -o /tmp/pruebas Uranio/Models.swift Uranio/SchoolModels.swift Uranio/ScheduleParser.swift Uranio/Legacy.swift Tests/main.swift
+          swiftc -o /tmp/pruebas Uranio/Models.swift Shared/SchoolModels.swift Uranio/ScheduleParser.swift Uranio/Legacy.swift Tests/main.swift
           /tmp/pruebas /tmp/anterior.db
 
       - name: XcodeGen
@@ -50,6 +50,15 @@ jobs:
             CODE_SIGNING_ALLOWED=NO GOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" \
             CURRENT_PROJECT_VERSION=$((GITHUB_RUN_NUMBER + 10)) build \
             | tee xcodebuild.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)"
+
+      # La firma ad-hoc solo declara el grupo compartido entre app y widgets;
+      # SideStore o AltStore vuelven a firmar con tu Apple ID.
+      - name: Declarar el grupo compartido
+        run: |
+          app=ios/build/Build/Products/Release-iphoneos/Uranio.app
+          codesign --force --sign - --entitlements ios/Uranio.entitlements "$app/PlugIns/UranioWidgets.appex"
+          codesign --force --sign - --entitlements ios/Uranio.entitlements "$app"
+          codesign --verify --deep --strict "$app"
 
       - name: Empaquetar IPA
         run: |

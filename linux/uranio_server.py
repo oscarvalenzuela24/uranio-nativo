@@ -6,13 +6,16 @@ solo se abre desde esta misma PC.
 """
 import argparse
 import hmac
+import io
 import json
 import os
 import secrets
 import socket
+import subprocess
 import tempfile
 import threading
 import time
+from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
@@ -35,8 +38,9 @@ def clean_name(name):
 
 
 class Store:
-    def __init__(self, root):
+    def __init__(self, root, ics=None):
         self.root = Path(root)
+        self.ics = Path(ics) if ics else None
         for folder in (self.root, *(self.root / k for k in KINDS)):
             folder.mkdir(parents=True, exist_ok=True)
         self.lock = threading.Lock()
@@ -67,6 +71,18 @@ class Store:
             tmp.write_text(json.dumps(state))
             os.chmod(tmp, 0o600)
             os.replace(tmp, self.state_file)
+        self.export_calendar()
+
+    def export_calendar(self):
+        """Deja el calendario donde lo lee el dynamic notch."""
+        if not self.ics:
+            return
+        with self.lock:
+            self.ics.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.ics.with_suffix(".tmp")
+            tmp.write_text(calendar_ics(self.state(), datetime.now()), newline="")
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, self.ics)
 
     def listing(self, kind):
         files = [p for p in (self.root / kind).iterdir()
@@ -102,6 +118,78 @@ class Store:
         finally:
             if os.path.exists(tmp):
                 os.unlink(tmp)
+
+
+def local_time(text):
+    """Fecha ISO del iPhone -> hora local sin zona."""
+    moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    return moment.astimezone().replace(tzinfo=None) if moment.tzinfo else moment
+
+
+def calendar_events(state, now):
+    """(inicio, fin, título) de los próximos 14 días: clases, exámenes, entregas y calendario."""
+    found = []
+
+    def add(make):
+        try:  # un dato roto no debe dejar al notch sin los demás
+            start, end, title = make()
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return
+        if end > now and start < now + timedelta(days=14):
+            found.append((start, end, " ".join(str(title).split())[:80]))
+
+    def at(day, hhmm):
+        hour, minute = hhmm.split(":")
+        return datetime(day.year, day.month, day.day, int(hour), int(minute))
+
+    exam_days = {x.get("date") for x in state.get("exams", [])}
+    for offset in range(14):
+        day = now.date() + timedelta(days=offset)
+        if day.isoformat() in exam_days:
+            continue  # en día de examen no hay horario regular
+        for block in state.get("schedule", []):
+            if block.get("day") == day.isoweekday() and not block.get("isBreak"):
+                add(lambda: (at(day, block["start"]), at(day, block["end"]),
+                             " · ".join(filter(None, [block["subject"], block.get("room")]))))
+
+    for exam in state.get("exams", []):
+        def one(exam=exam):
+            start = at(date.fromisoformat(exam["date"]), exam["time"])
+            return start, start + timedelta(hours=1), f"Examen: {exam['subject']}"
+        add(one)
+
+    for task in state.get("tasks", []):
+        if not task.get("done") and task.get("due"):
+            def one(task=task):
+                due = local_time(task["due"])
+                return due, due + timedelta(minutes=15), f"Entrega: {task['title']}"
+            add(one)
+
+    for event in state.get("events", []):
+        if not event.get("allDay"):
+            add(lambda: (local_time(event["start"]), local_time(event["end"]), event["title"]))
+    return sorted(found)
+
+
+def calendar_ics(state, now):
+    stamp = "%Y%m%dT%H%M%S"  # hora local flotante, como la lee el notch
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Uranio//ES"]
+    for index, (start, end, title) in enumerate(calendar_events(state, now)):
+        lines += ["BEGIN:VEVENT", f"UID:uranio-{index}-{start.strftime(stamp)}",
+                  f"SUMMARY:{title}", f"DTSTART:{start.strftime(stamp)}",
+                  f"DTEND:{end.strftime(stamp)}", "END:VEVENT"]
+    return "\r\n".join(lines + ["END:VCALENDAR", ""])
+
+
+def qr_svg(text):
+    try:
+        import qrcode
+        import qrcode.image.svg
+    except ImportError:
+        return None
+    out = io.BytesIO()
+    qrcode.make(text, image_factory=qrcode.image.svg.SvgPathImage, box_size=20, border=2).save(out)
+    return out.getvalue()
 
 
 def lan_address():
@@ -176,7 +264,11 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         query = {k: v[0] for k, v in parse_qs(url.query).items()}
         path = url.path
-        if path in ("/", "/api/local/state", "/local/file"):
+        if path == "/api/hello":
+            # Prueba que esta PC conoce el código, sin que nadie tenga que enviarlo.
+            proof = hmac.new(self.store.code.encode(), f"uranio:{query.get('nonce', '')}".encode(), "sha256")
+            return self.json({"proof": proof.hexdigest()})
+        if path in ("/", "/api/local/state", "/local/file", "/local/qr.svg"):
             if not self.local():
                 return self.json({"error": "solo desde la PC"}, 403)
             if path == "/":
@@ -184,6 +276,11 @@ class Handler(BaseHTTPRequestHandler):
                        "script-src 'unsafe-inline'")
                 return self.reply(200, HTML.read_bytes(), "text/html; charset=utf-8",
                                   [("Content-Security-Policy", csp)])
+            if path == "/local/qr.svg":
+                svg = qr_svg(f"uranio://pair?host={lan_address()}:{self.server.server_port}&code={self.store.code}")
+                if svg is None:
+                    return self.json({"error": "falta python3-qrcode"}, 404)
+                return self.reply(200, svg, "image/svg+xml")
             if path == "/local/file":
                 return self.file(self.store.find(query.get("kind"), query.get("name")))
             return self.json({
@@ -205,7 +302,15 @@ class Handler(BaseHTTPRequestHandler):
         self.json({"error": "no existe"}, 404)
 
     def do_POST(self):
-        if urlsplit(self.path).path != "/api/sync":
+        url = urlsplit(self.path)
+        if url.path == "/api/local/open":
+            kind = parse_qs(url.query).get("kind", [""])[0]
+            if not self.local() or self.headers.get("X-Uranio-Local") != "1" or kind not in KINDS:
+                return self.json({"error": "solo desde la PC"}, 403)
+            # Solo carpetas: abrir un archivo recibido podría ejecutarlo.
+            subprocess.Popen(["xdg-open", str(self.store.root / kind)])
+            return self.json({"ok": True})
+        if url.path != "/api/sync":
             return self.json({"error": "no existe"}, 404)
         if not self.paired():
             return self.json({"error": "código incorrecto"}, 401)
@@ -244,20 +349,36 @@ class Handler(BaseHTTPRequestHandler):
         self.json({"ok": True, "name": name})
 
 
-def make_server(root, port=PORT, host="0.0.0.0"):
-    handler = type("BoundHandler", (Handler,), {"store": Store(root)})
+def make_server(root, port=PORT, host="0.0.0.0", ics=None):
+    handler = type("BoundHandler", (Handler,), {"store": Store(root, ics)})
     return ThreadingHTTPServer((host, port), handler)
+
+
+def start(root=None, port=PORT):
+    """Servidor listo para usarse: la app de escritorio y `main` lo arrancan igual."""
+    root = Path(root or os.environ.get("URANIO_DIR", "~/Uranio")).expanduser()
+    ics = os.environ.get("URANIO_ICS", "~/.calendars/uranio.ics")
+    server = make_server(root, port, ics=Path(ics).expanduser())
+    store = server.RequestHandlerClass.store
+
+    def keep_calendar():
+        while True:  # la ventana de 14 días avanza aunque el iPhone no vuelva
+            store.export_calendar()
+            time.sleep(3600)
+
+    threading.Thread(target=keep_calendar, daemon=True).start()
+    return server
 
 
 def main():
     parser = argparse.ArgumentParser(description="Dashboard de Uranio en la PC")
     parser.add_argument("--port", type=int, default=PORT)
-    parser.add_argument("--dir", default=os.environ.get("URANIO_DIR", "~/Uranio"))
+    parser.add_argument("--dir")
     args = parser.parse_args()
-    server = make_server(Path(args.dir).expanduser(), args.port)
+    server = start(args.dir, args.port)
     store = server.RequestHandlerClass.store
     print(f"Dashboard:  http://127.0.0.1:{args.port}")
-    print(f"En el iPhone → PC:  {lan_address()}:{args.port}   código: {store.code}")
+    print(f"En el iPhone → PC:  {lan_address()}:{args.port}   código: {store.code}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

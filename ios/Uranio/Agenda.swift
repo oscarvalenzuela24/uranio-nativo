@@ -69,40 +69,67 @@ struct AgendaView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                if !agenda.canReadEvents || !agenda.canReadReminders {
-                    Button("Permitir calendario y recordatorios", systemImage: "calendar.badge.plus") {
-                        Task { await agenda.load(ask: true) }
-                    }
-                }
-                if !agenda.reminders.isEmpty {
-                    Section("Recordatorios") {
-                        ForEach(agenda.reminders) { reminder in
-                            VStack(alignment: .leading) {
-                                Text(reminder.title)
-                                if let due = reminder.due {
-                                    Text(due.formatted(date: .abbreviated, time: .shortened))
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
+            ZStack {
+                Aurora()
+                ScrollView {
+                    VStack(spacing: 12) {
+                        if !agenda.canReadEvents || !agenda.canReadReminders {
+                            Button("Permitir calendario y recordatorios", systemImage: "calendar.badge.plus") {
+                                Task { await agenda.load(ask: true) }
                             }
+                            .buttonStyle(.glassProminent)
+                        }
+                        if !agenda.reminders.isEmpty {
+                            SectionTitle(text: "Recordatorios")
+                            reminders
+                        }
+                        ForEach(days) { day in
+                            SectionTitle(text: title(day.id))
+                            card(day)
                         }
                     }
+                    .padding(.horizontal)
                 }
-                ForEach(days) { day in
-                    Section(day.id.formatted(.dateTime.weekday(.wide).day().month(.wide))) {
-                        ForEach(day.events) { event in
-                            VStack(alignment: .leading) {
-                                Text(event.title)
-                                Text(event.allDay ? "Todo el día" : "\(event.start.formatted(date: .omitted, time: .shortened)) – \(event.end.formatted(date: .omitted, time: .shortened))")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
+                .refreshable { await agenda.load(ask: false) }
+            }
+            .navigationTitle("Agenda")
+            .task { await agenda.load(ask: false) }
+        }
+    }
+
+    private func title(_ day: Date) -> String {
+        if Calendar.current.isDateInToday(day) { return "Hoy" }
+        if Calendar.current.isDateInTomorrow(day) { return "Mañana" }
+        return day.formatted(.dateTime.weekday(.wide).day().month(.wide)).capitalized
+    }
+
+    private var reminders: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(agenda.reminders) { reminder in
+                HStack {
+                    Image(systemName: "circle").foregroundStyle(Theme.color(reminder.list))
+                    Text(reminder.title).font(.subheadline)
+                    Spacer()
+                    if let due = reminder.due { DuePill(due: due) }
+                }
+            }
+        }
+        .card()
+    }
+
+    private func card(_ day: DaySection) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(day.events) { event in
+                HStack(spacing: 12) {
+                    Capsule().fill(Theme.color(event.calendar)).frame(width: 4, height: 34)
+                    VStack(alignment: .leading) {
+                        Text(event.title).font(.subheadline.weight(.semibold))
+                        Text(event.allDay ? "Todo el día" : "\(event.start.formatted(date: .omitted, time: .shortened)) – \(event.end.formatted(date: .omitted, time: .shortened))")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
-            .navigationTitle("Agenda")
-            .refreshable { await agenda.load(ask: false) }
-            .task { await agenda.load(ask: false) }
         }
+        .card()
     }
 }

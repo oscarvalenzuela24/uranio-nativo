@@ -80,7 +80,7 @@ struct CourseGrade: Codable, Hashable, Identifiable {
     }
 }
 
-struct SchoolData: Codable {
+struct SchoolData: Codable, Equatable {
     var blocks: [ClassBlock] = []
     var exams: [Exam] = []
     var absences: [Absence] = []

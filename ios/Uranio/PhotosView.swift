@@ -27,6 +27,7 @@ struct PhotosView: View {
             if !pc.isPaired { Text("Primero vincula tu PC en la pestaña PC.") }
             if !status.isEmpty { Text(status).foregroundStyle(.secondary) }
         }
+        .auroraList()
         .navigationTitle("Fotos")
         .onChange(of: picked) { _, items in
             guard !items.isEmpty else { return }

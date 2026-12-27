@@ -2,17 +2,18 @@
 
 App de iPhone (SwiftUI, sin librerías) y dashboard para Linux.
 
-- **iPhone:** tareas de Google Classroom y manuales con avisos, horario, calificaciones, asistencia, exámenes, calendario y recordatorios, fotos, archivos en los dos sentidos.
-- **PC:** `linux/uranio_server.py` recibe los datos y sirve el dashboard. Solo necesita Python 3.
+- **iPhone (iOS 26):** inicio con la clase de ahora, tareas de Google Classroom y manuales con avisos, horario, calificaciones, asistencia, exámenes, agenda, fotos y archivos. Widgets de clase, entregas y examen.
+- **PC:** app de escritorio (GTK4 + WebKit) sobre `linux/uranio_server.py`, que recibe los datos y sirve el dashboard.
 
 ## PC
 
 ```sh
-python3 linux/uranio_server.py
+linux/instalar.sh
 ```
 
-Abre `http://127.0.0.1:8787`. Ahí aparecen la dirección y el código para vincular el iPhone.
-Lo recibido queda en `~/Uranio/`.
+Deja «Uranio» en el menú de aplicaciones y arranca el servidor con tu sesión. Necesita Python 3, PyGObject, libadwaita, WebKitGTK 6 y `python3-qrcode`. Sin instalar: `python3 linux/uranio_server.py` y abre `http://127.0.0.1:8787`.
+
+Para vincular, escanea el QR de «Vincular iPhone». Lo recibido queda en `~/Uranio/`. Las clases, exámenes, entregas y eventos se escriben en `~/.calendars/uranio.ics`.
 
 El dashboard solo se abre desde la propia PC. El iPhone se conecta por la red local **sin cifrar**: úsalo en una Wi-Fi de confianza.
 
