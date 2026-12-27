@@ -1,0 +1,37 @@
+name: Uranio
+options:
+  developmentLanguage: es
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  Uranio:
+    type: application
+    platform: iOS
+    sources: [Uranio]
+    scheme: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.uranio.uranio
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        MARKETING_VERSION: "2.0"
+        CURRENT_PROJECT_VERSION: "10"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GOOGLE_CLIENT_ID: ""
+    info:
+      path: Uranio/Info.plist
+      properties:
+        CFBundleDisplayName: Uranio
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        GoogleClientID: $(GOOGLE_CLIENT_ID)
+        NSCalendarsFullAccessUsageDescription: Para mostrar tus eventos y enviarlos a tu PC.
+        NSRemindersFullAccessUsageDescription: Para mostrar tus recordatorios y enviarlos a tu PC.
+        NSPhotoLibraryUsageDescription: Para enviar a tu PC las fotos y videos nuevos.
+        NSLocalNetworkUsageDescription: Para conectarse con tu PC en la misma red.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true

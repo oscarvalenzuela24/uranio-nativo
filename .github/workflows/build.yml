@@ -1,0 +1,56 @@
+name: IPA
+
+on:
+  push:
+    branches: [main]
+    paths: ["ios/**", "linux/**", ".github/workflows/build.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cd linux && python3 -m unittest
+
+  ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode más reciente
+        run: |
+          LATEST=$(ls /Applications | grep -i ^Xcode | sort -V | tail -1)
+          sudo xcode-select -s "/Applications/$LATEST/Contents/Developer"
+          xcodebuild -version
+
+      - name: XcodeGen
+        run: brew install xcodegen
+
+      - name: Compilar sin firmar
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+        run: |
+          set -o pipefail
+          test -n "$GOOGLE_CLIENT_ID"
+          cd ios
+          xcodegen generate
+          xcodebuild -project Uranio.xcodeproj -scheme Uranio -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO GOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" \
+            CURRENT_PROJECT_VERSION=$((GITHUB_RUN_NUMBER + 10)) build \
+            | tee xcodebuild.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)"
+
+      - name: Empaquetar IPA
+        run: |
+          mkdir Payload
+          cp -R ios/build/Build/Products/Release-iphoneos/Uranio.app Payload/
+          zip -qry Uranio.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Uranio-ipa
+          path: Uranio.ipa

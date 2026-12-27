@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uranio</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { font: 14px "SF Pro Text", system-ui, sans-serif; color: #f2f2f7; min-height: 100vh; padding: 24px;
+         background: radial-gradient(at 15% 0%, #24305e, transparent 55%), radial-gradient(at 90% 100%, #3b1f52, transparent 55%), #0d0d12; }
+  header { display: flex; align-items: baseline; gap: 14px; margin-bottom: 18px; }
+  h1 { font-size: 28px; } header span { color: #8e8e93; }
+  main { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 16px; }
+  section { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12); border-radius: 20px; padding: 16px 18px; max-height: 420px; overflow: auto; }
+  h2 { font-size: 15px; margin-bottom: 10px; display: flex; justify-content: space-between; }
+  h2 small { color: #8e8e93; font-weight: 400; }
+  h3 { font-size: 12px; color: #0a84ff; margin: 12px 0 4px; }
+  h3::first-letter { text-transform: uppercase; }
+  li { list-style: none; padding: 7px 0; border-bottom: 1px solid rgba(255,255,255,.07); }
+  ul { padding: 0; }
+  a { color: inherit; text-decoration: none; } li a:hover { color: #0a84ff; }
+  .sub { color: #8e8e93; font-size: 12px; } .late { color: #ff453a; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .grid a { aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: rgba(255,255,255,.08); display: grid; place-items: center; font-size: 11px; padding: 0; text-align: center; word-break: break-all; }
+  .grid img { width: 100%; height: 100%; object-fit: cover; }
+  .links { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .links a { padding: 16px; border-radius: 14px; font-weight: 600; }
+  #drop { display: block; border: 1px dashed rgba(255,255,255,.3); border-radius: 14px; padding: 18px; text-align: center; color: #aeaeb2; cursor: pointer; margin-bottom: 8px; }
+  #drop.over { border-color: #0a84ff; color: #fff; }
+  code { font-size: 20px; user-select: all; }
+  .empty { color: #8e8e93; }
+</style>
+<header><h1>Uranio</h1><span id="synced">Conectando…</span></header>
+<main>
+  <section><h2>Tareas <small id="tasks-n"></small></h2><ul id="tasks"></ul></section>
+  <section><h2>Calendario</h2><div id="events"></div></section>
+  <section><h2>Recordatorios</h2><ul id="reminders"></ul></section>
+  <section><h2>Fotos <small id="fotos-n"></small></h2><div class="grid" id="fotos"></div></section>
+  <section><h2>Archivos del iPhone</h2><ul id="archivos"></ul></section>
+  <section><h2>Enviar al iPhone</h2>
+    <label id="drop">Suelta archivos aquí o haz clic<input id="pick" type="file" multiple hidden></label>
+    <ul id="outbox"></ul></section>
+  <section><h2>Accesos</h2><div class="links">
+    <a style="background:#1f8f4e" href="https://web.whatsapp.com" target="_blank" rel="noopener">WhatsApp</a>
+    <a style="background:#b0307a" href="https://www.instagram.com" target="_blank" rel="noopener">Instagram</a>
+    <a style="background:#1d7a4a" href="https://classroom.google.com" target="_blank" rel="noopener">Classroom</a>
+    <a style="background:#1a67c9" href="https://www.icloud.com" target="_blank" rel="noopener">iCloud</a>
+  </div></section>
+  <section><h2>Vincular iPhone</h2>
+    <p class="sub">Dirección</p><p><code id="address"></code></p><br>
+    <p class="sub">Código</p><p><code id="code"></code></p></section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+// Los datos vienen de fuera: siempre textContent, nunca innerHTML.
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text != null) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+function fill(id, items, make, empty) {
+  $(id).replaceChildren(...(items.length ? items.map(make) : [el("li", empty, "empty")]));
+}
+const size = n => n < 1048576 ? `${Math.ceil(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`;
+const day = d => new Date(d).toLocaleDateString("es", { weekday: "long", day: "numeric", month: "long" });
+const hour = d => new Date(d).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+const when = d => d ? `${day(d)}, ${hour(d)}` : "Sin fecha";
+const fileUrl = (kind, name) => `/local/file?kind=${kind}&name=${encodeURIComponent(name)}`;
+const safeLink = u => /^https:\/\//.test(u || "") ? u : null;
+
+function row(title, sub, href, late) {
+  const li = el("li");
+  const head = el(href ? "a" : "div", title);
+  if (href) { head.href = href; head.target = "_blank"; head.rel = "noopener"; }
+  li.append(head, el("div", sub, late ? "sub late" : "sub"));
+  return li;
+}
+
+function render(s) {
+  const tasks = (s.tasks || []).filter(t => !t.done)
+    .sort((a, b) => (a.due || "9").localeCompare(b.due || "9"));
+  $("tasks-n").textContent = tasks.length ? `${tasks.length} pendientes` : "";
+  fill("tasks", tasks, t => row(t.title, [t.course, when(t.due)].filter(Boolean).join(" · "),
+    safeLink(t.link), t.due && new Date(t.due) < new Date()), "Nada pendiente");
+
+  const groups = new Map();
+  for (const e of s.events || []) {
+    if (new Date(e.end) < new Date()) continue;
+    const key = day(e.start);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(e);
+  }
+  $("events").replaceChildren(...[...groups].flatMap(([name, list]) => {
+    const ul = el("ul");
+    ul.append(...list.map(e => row(e.title, e.allDay ? "Todo el día" : `${hour(e.start)} – ${hour(e.end)}`)));
+    return [el("h3", name), ul];
+  }));
+  if (!groups.size) $("events").append(el("p", "Sin eventos", "empty"));
+
+  fill("reminders", s.reminders || [], r => row(r.title, [r.list, r.due && when(r.due)].filter(Boolean).join(" · ")), "Sin recordatorios");
+
+  $("fotos-n").textContent = s.fotos.length || "";
+  $("fotos").replaceChildren(...s.fotos.slice(0, 60).map(f => {
+    const a = el("a");
+    a.href = fileUrl("fotos", f.name); a.target = "_blank"; a.title = f.name;
+    if (/\.(jpe?g|png|gif|webp)$/i.test(f.name)) {
+      const img = el("img"); img.src = a.href; img.loading = "lazy"; a.append(img);
+    } else a.textContent = f.name;
+    return a;
+  }));
+
+  for (const [id, kind] of [["archivos", "archivos"], ["outbox", "para-iphone"]])
+    fill(id, s[id], f => row(f.name, size(f.size), null), "Vacío");
+  [...$("archivos").querySelectorAll("li:not(.empty)")].forEach((li, i) => {
+    const a = el("a", s.archivos[i].name); a.href = fileUrl("archivos", s.archivos[i].name); a.download = s.archivos[i].name;
+    li.firstChild.replaceChildren(a);
+  });
+
+  $("address").textContent = s.address;
+  $("code").textContent = s.code;
+}
+
+let last = "";
+async function refresh() {
+  try {
+    const s = await (await fetch("/api/local/state")).json();
+    $("synced").textContent = s.syncedAt
+      ? "iPhone sincronizado: " + when(s.syncedAt * 1000) : "Aún no se ha conectado el iPhone";
+    const json = JSON.stringify(s);
+    if (json !== last) { last = json; render(s); }
+  } catch { $("synced").textContent = "Sin conexión con el servidor"; }
+}
+
+async function send(files) {
+  for (const f of files) {
+    $("synced").textContent = `Copiando ${f.name}…`;
+    await fetch("/api/local/send?name=" + encodeURIComponent(f.name),
+      { method: "PUT", headers: { "X-Uranio-Local": "1" }, body: f });
+  }
+  refresh();
+}
+$("pick").onchange = e => send(e.target.files);
+$("drop").ondragover = e => { e.preventDefault(); $("drop").classList.add("over"); };
+$("drop").ondragleave = () => $("drop").classList.remove("over");
+$("drop").ondrop = e => { e.preventDefault(); $("drop").classList.remove("over"); send(e.dataTransfer.files); };
+
+refresh();
+setInterval(refresh, 10000);
+</script>
+</html>

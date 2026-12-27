@@ -1,0 +1,5 @@
+__pycache__/
+.claude/
+ios/*.xcodeproj
+ios/Uranio/Info.plist
+ios/build/
