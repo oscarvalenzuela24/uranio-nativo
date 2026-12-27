@@ -22,6 +22,7 @@ struct TasksView: View {
     @State private var adding = false
     @State private var filter = TaskFilter.pending
     @State private var search = ""
+    @State private var burst = 0
 
     private var visible: [TaskItem] {
         let found = store.tasks.filter { filter.includes($0) }
@@ -32,6 +33,7 @@ struct TasksView: View {
     var body: some View {
         NavigationStack {
             List {
+                progress.plain()
                 chips.plain()
                 if let message = store.message {
                     Text(message).foregroundStyle(.red).card(.red).plain()
@@ -53,6 +55,7 @@ struct TasksView: View {
             }
             .listStyle(.plain)
             .auroraList()
+            .overlay { Confetti(burst: burst) }
             .navigationTitle("Tareas")
             .searchable(text: $search, prompt: "Buscar")
             .refreshable { await store.refresh() }
@@ -68,8 +71,34 @@ struct TasksView: View {
                 }
             }
             .sheet(isPresented: $adding) { AddTaskView() }
-            .sensoryFeedback(.success, trigger: store.tasks.filter(\.done).count)
+            .sensoryFeedback(.success, trigger: burst)
         }
+    }
+
+    /// Cuánto llevas entregado de lo que tiene fecha cerca.
+    private var progress: some View {
+        let limit = Date.now.addingTimeInterval(7 * 86400)
+        let from = Date.now.addingTimeInterval(-7 * 86400)
+        let week = store.tasks.filter { task in task.due.map { $0 > from && $0 < limit } == true }
+        let done = week.filter(\.done).count
+        let ratio = week.isEmpty ? 0 : Double(done) / Double(week.count)
+        return HStack(spacing: 18) {
+            Ring(progress: ratio, color: .green, size: 86) {
+                Text("\(Int(ratio * 100))%").font(.system(.headline, design: .rounded, weight: .heavy))
+                    .contentTransition(.numericText())
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Esta semana").font(.title3.weight(.heavy)).fontWidth(.expanded)
+                Text("\(done) de \(week.count) entregadas").font(.subheadline).foregroundStyle(.secondary)
+                Text("Desliza una tarea a la derecha para completarla").font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+        .card(.green, touch: true)
+    }
+
+    private func finish(_ task: TaskItem) {
+        if !task.done { burst += 1 }
+        withAnimation(.spring) { store.toggle(task) }
     }
 
     private var chips: some View {
@@ -92,7 +121,7 @@ struct TasksView: View {
         let color = Theme.color(task.course)
         return HStack(spacing: 14) {
             Button {
-                withAnimation(.spring) { store.toggle(task) }
+                finish(task)
             } label: {
                 Image(systemName: task.done ? "checkmark.circle.fill" : "circle")
                     .font(.title2)
@@ -119,7 +148,12 @@ struct TasksView: View {
                 }
             }
         }
-        .card(color)
+        .card(color, touch: true)
+        .scrollPop()
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            Button(task.done ? "Reabrir" : "Hecha", systemImage: task.done ? "arrow.uturn.left" : "checkmark") { finish(task) }
+                .tint(.green)
+        }
         .swipeActions {
             if task.manual {
                 Button("Borrar", role: .destructive) { store.delete(task) }
@@ -137,7 +171,7 @@ private extension View {
     }
 }
 
-private struct AddTaskView: View {
+struct AddTaskView: View {
     @Environment(TaskStore.self) private var store
     @Environment(SchoolStore.self) private var school
     @Environment(\.dismiss) private var dismiss

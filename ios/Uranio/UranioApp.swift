@@ -36,6 +36,7 @@ struct RootView: View {
             Tab("Compartir", systemImage: "square.and.arrow.up.on.square") { ShareView() }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
+        .tabViewBottomAccessory { NowAccessory() }
         // El QR abre `uranio://pair`; siempre se pide confirmación antes de mandar nada.
         .onOpenURL { url in pc.pending = Pairing(url: url) }
         .alert("Vincular con tu PC", isPresented: Binding(get: { pc.pending != nil }, set: { if !$0 { pc.pending = nil } }),

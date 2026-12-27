@@ -7,6 +7,7 @@ struct SchoolView: View {
     @State private var confirming = false
     @State private var importing = false
     @State private var message = ""
+    @Namespace private var zoom
 
     private var absences: Int { school.data.absences.reduce(0) { $0 + $1.count } }
 
@@ -16,19 +17,23 @@ struct SchoolView: View {
                 Aurora()
                 ScrollView {
                     VStack(spacing: 14) {
-                        NowCard()
+                        NowCard().tilt().appear(0)
                         LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible())], spacing: 14) {
-                            NavigationLink { ScheduleView() } label: {
+                            NavigationLink { ScheduleView().navigationTransition(.zoom(sourceID: "horario", in: zoom)) } label: {
                                 tile("Horario", "\(school.data.subjects.count) materias", "calendar.day.timeline.left", .blue)
+                                    .matchedTransitionSource(id: "horario", in: zoom)
                             }
-                            NavigationLink { GradesView() } label: {
+                            NavigationLink { GradesView().navigationTransition(.zoom(sourceID: "notas", in: zoom)) } label: {
                                 tile("Notas", "\(school.data.grades.filter { !$0.parts.isEmpty }.count) con rubros", "chart.bar.fill", .green)
+                                    .matchedTransitionSource(id: "notas", in: zoom)
                             }
-                            NavigationLink { AbsencesView() } label: {
+                            NavigationLink { AbsencesView().navigationTransition(.zoom(sourceID: "faltas", in: zoom)) } label: {
                                 tile("Asistencia", "\(absences) faltas", "person.badge.clock", .orange)
+                                    .matchedTransitionSource(id: "faltas", in: zoom)
                             }
-                            NavigationLink { ExamsView() } label: {
+                            NavigationLink { ExamsView().navigationTransition(.zoom(sourceID: "examenes", in: zoom)) } label: {
                                 tile("Exámenes", "\(school.data.upcomingExams.count) próximos", "graduationcap.fill", .pink)
+                                    .matchedTransitionSource(id: "examenes", in: zoom)
                             }
                         }
                         .buttonStyle(.plain)
@@ -62,7 +67,7 @@ struct SchoolView: View {
             Text(detail).font(.caption).foregroundStyle(.secondary)
         }
         .frame(minHeight: 100)
-        .card(color)
+        .card(color, touch: true)
     }
 
     private func restore(_ url: URL) {
@@ -183,7 +188,7 @@ private struct ScheduleView: View {
     }
 }
 
-private struct PasteScheduleView: View {
+struct PasteScheduleView: View {
     @Environment(SchoolStore.self) private var school
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""

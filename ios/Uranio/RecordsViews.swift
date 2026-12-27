@@ -1,3 +1,4 @@
+import Charts
 import SwiftUI
 
 // MARK: - Calificaciones
@@ -11,6 +12,7 @@ struct GradesView: View {
         ZStack {
             Aurora()
             ScrollView {
+                comparison
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible())], spacing: 14) {
                     ForEach(school.data.grades) { course in
                         NavigationLink {
@@ -42,6 +44,28 @@ struct GradesView: View {
         }
     }
 
+    @ViewBuilder private var comparison: some View {
+        let graded = school.data.grades.filter { $0.average != nil }
+        if !graded.isEmpty {
+            Chart(graded) { course in
+                BarMark(x: .value("Promedio", course.average ?? 0), y: .value("Materia", course.subject))
+                    .foregroundStyle(Theme.color(course.subject).gradient)
+                    .cornerRadius(8)
+                    .annotation(position: .trailing) {
+                        Text(String(format: "%.0f", course.average ?? 0)).font(.caption.bold())
+                    }
+                RuleMark(x: .value("Meta", course.goal))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    .foregroundStyle(.white.opacity(0.35))
+            }
+            .chartXScale(domain: 0...110)
+            .chartXAxis(.hidden)
+            .frame(height: CGFloat(graded.count) * 44)
+            .card()
+            .padding([.horizontal, .bottom])
+        }
+    }
+
     private func tile(_ course: CourseGrade) -> some View {
         let color = Theme.color(course.subject)
         return VStack(spacing: 10) {
@@ -52,7 +76,8 @@ struct GradesView: View {
                 .lineLimit(2, reservesSpace: true)
         }
         .frame(maxWidth: .infinity)
-        .card(color)
+        .card(color, touch: true)
+        .scrollPop()
     }
 }
 
@@ -70,6 +95,9 @@ private struct CourseView: View {
                     if let average = course.average {
                         LabeledContent("Promedio actual", value: String(format: "%.1f", average))
                     }
+                }
+                if course.pending > 0 {
+                    Section("Simulador") { Simulator(course: course) }
                 }
                 Section("Rubros (\(Int(course.defined)) %)") {
                     ForEach(course.parts) { part in
@@ -116,6 +144,33 @@ private struct CourseView: View {
 
     private func goal(_ course: CourseGrade) -> Binding<Double> {
         Binding(get: { course.goal }, set: { value in change { $0.goal = value } })
+    }
+}
+
+/// Mueve la nota de lo que falta y mira cómo queda la final.
+private struct Simulator: View {
+    let course: CourseGrade
+    @State var expected = 80.0
+
+    var body: some View {
+        let total = (course.points + expected * course.pending) / 100
+        let reached = total >= course.goal - 1e-9
+        VStack(spacing: 14) {
+            Ring(progress: total / 100, color: reached ? .green : .pink, size: 150) {
+                VStack(spacing: 0) {
+                    Text(String(format: "%.1f", total))
+                        .font(.system(size: 36, weight: .heavy, design: .rounded))
+                        .contentTransition(.numericText(value: total))
+                    Text(reached ? "llegas" : "no llegas").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Text("Si sacas \(Int(expected)) en lo que falta")
+            Slider(value: $expected, in: 0...100, step: 1)
+                .tint(reached ? .green : .pink)
+        }
+        .padding(.vertical, 8)
+        .animation(.snappy, value: expected)
+        .sensoryFeedback(.success, trigger: reached)
     }
 }
 
@@ -230,7 +285,8 @@ struct AbsencesView: View {
             Button("Sumar falta", systemImage: "plus") { set(absence, \.count, absence.count + 1) }
                 .labelStyle(.iconOnly).buttonStyle(.glassProminent).tint(color(absence))
         }
-        .card(color(absence))
+        .card(color(absence), touch: true)
+        .scrollPop()
     }
 
     private func set(_ absence: Absence, _ key: WritableKeyPath<Absence, Int>, _ value: Int) {
@@ -274,7 +330,7 @@ struct ExamsView: View {
     }
 }
 
-private struct AddExamView: View {
+struct AddExamView: View {
     @Environment(SchoolStore.self) private var school
     @Environment(\.dismiss) private var dismiss
     @State private var subject = ""

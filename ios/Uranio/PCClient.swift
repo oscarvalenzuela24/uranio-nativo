@@ -44,6 +44,10 @@ final class PCClient {
         let subject: String
         let average: Double?
         let outlook: String
+        // Para el simulador de la PC.
+        let goal: Double
+        let points: Double
+        let pending: Double
     }
 
     func sync(tasks: [TaskItem], agenda: AgendaStore, school: SchoolData) async {
@@ -54,7 +58,10 @@ final class PCClient {
             encoder.dateEncodingStrategy = .iso8601
             // Lo que no tiene permiso no se manda, para no borrar lo que ya está en la PC.
             let grades = school.grades.filter { !$0.parts.isEmpty }
-                .map { GradeSummary(subject: $0.subject, average: $0.average, outlook: $0.outlook) }
+                .map {
+                    GradeSummary(subject: $0.subject, average: $0.average, outlook: $0.outlook,
+                                 goal: $0.goal, points: $0.points, pending: $0.pending)
+                }
             let payload = Payload(tasks: tasks,
                                   events: agenda.canReadEvents ? agenda.events : nil,
                                   reminders: agenda.canReadReminders ? agenda.reminders : nil,

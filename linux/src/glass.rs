@@ -1,222 +1,222 @@
-//! Cristal líquido: el fondo se desenfoca una sola vez y cada panel recorta su trozo,
-//! con un borde que lo amplía un poco, como una lente.
+//! Cristal líquido dibujado por la GPU detrás de los widgets. La ventana es
+//! transparente: el desenfoque de lo que hay detrás lo pone el compositor; aquí van
+//! el tinte, el canto, la dispersión de color, los brillos que siguen al ratón y la
+//! gota que se estira entre pestañas.
 
-use std::path::Path;
+use std::ffi::c_void;
+use std::sync::Once;
 
-use gtk4::gdk_pixbuf::{InterpType, Pixbuf};
-use gtk4::prelude::*;
-use gtk4::subclass::prelude::*;
-use gtk4::{gdk, glib, graphene, gsk};
+use glow::HasContext;
 
-mod imp {
-    use super::*;
-    use std::cell::{Cell, RefCell};
+/// Un panel en píxeles de la ventana: x, y, ancho, alto.
+#[derive(Clone, Copy, Default)]
+pub struct Pane {
+    pub rect: [f32; 4],
+    pub radius: f32,
+    /// Segundo rectángulo que se funde con el primero (la estela de la gota).
+    pub trail: [f32; 4],
+    pub clip: Option<[f32; 4]>,
+    pub alpha: f32,
+    pub accent: bool,
+}
 
-    #[derive(Default)]
-    pub struct Backdrop {
-        pub sharp: RefCell<Option<gdk::Texture>>,
-        pub soft: RefCell<Option<gdk::Texture>>,
-        pub tint: Cell<f32>,
-        /// Barra de arriba, barra lateral, panel y pestañas, en ese orden.
-        pub parts: RefCell<Vec<gtk4::Widget>>,
+pub struct Glass {
+    gl: glow::Context,
+    program: glow::Program,
+    vao: glow::VertexArray,
+}
+
+const VERTEX: &str = "
+void main() {
+    vec2 corner = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+    gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
+}";
+
+const FRAGMENT: &str = "
+uniform vec2 u_size;
+uniform vec4 u_rect;
+uniform vec4 u_trail;
+uniform float u_radius;
+uniform vec2 u_mouse;
+uniform float u_density;
+uniform float u_alpha;
+uniform float u_scale;
+uniform float u_accent;
+out vec4 color;
+
+float box(vec2 p, vec4 r, float radius) {
+    vec2 half_size = r.zw * 0.5;
+    radius = min(radius, min(half_size.x, half_size.y));
+    vec2 q = abs(p - r.xy - half_size) - half_size + radius;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+}
+
+float shape(vec2 p) {
+    float d = box(p, u_rect, u_radius);
+    if (u_trail.z > 0.0) {
+        float t = box(p, u_trail, u_radius);
+        float k = 22.0 * u_scale;
+        float h = clamp(0.5 + 0.5 * (t - d) / k, 0.0, 1.0);
+        d = mix(t, d, h) - k * h * (1.0 - h);
+    }
+    return d;
+}
+
+float noise(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+
+void main() {
+    vec2 p = vec2(gl_FragCoord.x, u_size.y - gl_FragCoord.y);
+    float d = shape(p);
+    float inside = smoothstep(0.8, -0.8, d);
+    float shadow = 0.34 * exp(-max(d, 0.0) / (13.0 * u_scale)) * (1.0 - inside);
+
+    vec2 e = vec2(1.0, 0.0);
+    vec2 n = normalize(vec2(shape(p + e.xy) - shape(p - e.xy), shape(p + e.yx) - shape(p - e.yx)) + 1e-5);
+    float depth = clamp(-d / (26.0 * u_scale), 0.0, 1.0);
+    float bevel = pow(1.0 - depth, 3.0);
+
+    // La luz viene de arriba a la izquierda y se inclina hacia el ratón.
+    vec2 centre = u_rect.xy + u_rect.zw * 0.5;
+    vec2 to_mouse = (u_mouse - centre) / (700.0 * u_scale);
+    vec2 light = normalize(vec2(-0.55, -0.85) + clamp(to_mouse, -1.0, 1.0));
+    float facing = dot(n, light);
+    float spec = pow(max(facing, 0.0), 3.0) + 0.55 * pow(max(-facing, 0.0), 4.0);
+
+    // Canto: una línea de luz separada en rojo, verde y azul, como una lente.
+    float width = 1.3 * u_scale;
+    vec3 line = vec3(
+        exp(-pow((d + 1.0 * u_scale + 1.1 * u_scale) / width, 2.0)),
+        exp(-pow((d + 1.0 * u_scale) / width, 2.0)),
+        exp(-pow((d + 1.0 * u_scale - 1.1 * u_scale) / width, 2.0)));
+
+    float height = clamp((p.y - u_rect.y) / max(u_rect.w, 1.0), 0.0, 1.0);
+    vec3 tint = mix(vec3(0.16, 0.17, 0.25), vec3(0.06, 0.07, 0.12), height);
+    float density = u_density;
+    if (u_accent > 0.5) {
+        tint = mix(vec3(0.36, 0.62, 1.0), vec3(0.34, 0.30, 0.92), height);
+        density = 0.78;
     }
 
-    #[glib::object_subclass]
-    impl ObjectSubclass for Backdrop {
-        const NAME: &'static str = "UranioBackdrop";
-        type Type = super::Backdrop;
-        type ParentType = gtk4::Widget;
-    }
+    vec3 rgb = tint * density;
+    float a = density;
+    float glow = exp(-distance(p, u_mouse) / (190.0 * u_scale)) * inside;
+    float sheen = 0.05 * (1.0 - height) * (1.0 - height);
+    float add = sheen + 0.10 * glow + bevel * (0.07 + 0.20 * spec);
+    rgb = rgb * (1.0 - add) + vec3(add);
+    a = a * (1.0 - add) + add;
 
-    impl ObjectImpl for Backdrop {
-        fn dispose(&self) {
-            for part in self.parts.borrow_mut().drain(..) {
-                part.unparent();
-            }
-        }
-    }
+    vec3 rim = line * (0.16 + 0.78 * spec + 0.30 * glow);
+    rgb = rgb * (1.0 - rim) + rim;
+    a = max(a, max(rim.r, max(rim.g, rim.b)));
+    rgb += (noise(p) - 0.5) * 0.018 * a;
 
-    impl WidgetImpl for Backdrop {
-        fn measure(&self, orientation: gtk4::Orientation, _for_size: i32) -> (i32, i32, i32, i32) {
-            match orientation {
-                gtk4::Orientation::Horizontal => (760, 1200, -1, -1),
-                _ => (520, 800, -1, -1),
-            }
-        }
+    rgb *= inside;
+    a *= inside;
+    a += shadow * (1.0 - a);
+    color = vec4(rgb, a) * u_alpha;
+}";
 
-        fn size_allocate(&self, width: i32, height: i32, _baseline: i32) {
-            let parts = self.parts.borrow();
-            let [top, side, panel, bottom] = parts.as_slice() else { return };
-            let natural = |w: &gtk4::Widget, o, size| w.measure(o, size).1;
-            let place = |w: &gtk4::Widget, x, y, wide, tall| {
-                w.size_allocate(&gtk4::Allocation::new(x, y, wide, tall), -1);
-            };
+/// Las funciones de OpenGL se piden a libepoxy, la misma que usa GTK.
+fn load_functions() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        // SAFETY: libepoxy ya está cargada por GTK y no se descarga nunca.
+        let library = unsafe { libloading::os::unix::Library::new("libepoxy.so.0") };
+        let Ok(library) = library else { return };
+        let library = Box::leak(Box::new(library));
+        epoxy::load_with(|name| {
+            // SAFETY: solo se lee la dirección del símbolo.
+            unsafe { library.get::<*const c_void>(name.as_bytes()) }.map(|symbol| *symbol).unwrap_or(std::ptr::null())
+        });
+    });
+}
 
-            let top_height = natural(top, gtk4::Orientation::Vertical, -1);
-            place(top, 14, 12, width - 28, top_height);
-            let below = 12 + top_height + 12;
-
-            let side_width = natural(side, gtk4::Orientation::Horizontal, -1);
-            let side_height = natural(side, gtk4::Orientation::Vertical, -1);
-            place(side, 14, below + 20, side_width, side_height);
-
-            let left = 14 + side_width + 14;
-            panel.measure(gtk4::Orientation::Horizontal, -1);
-            place(panel, left, below, width - left - 14, height - below - 14);
-
-            let bottom_width = natural(bottom, gtk4::Orientation::Horizontal, -1);
-            let bottom_height = natural(bottom, gtk4::Orientation::Vertical, -1);
-            let center = left + (width - left - 14) / 2;
-            place(bottom, center - bottom_width / 2, height - bottom_height - 28, bottom_width, bottom_height);
-        }
-
-        fn snapshot(&self, snapshot: &gtk4::Snapshot) {
-            let widget = self.obj();
-            let (width, height) = (widget.width() as f32, widget.height() as f32);
-            let window = graphene::Rect::new(0.0, 0.0, width, height);
-            match self.sharp.borrow().as_ref() {
-                Some(texture) => {
-                    snapshot.push_clip(&window);
-                    snapshot.append_texture(texture, &cover(texture, width, height, 1.0));
-                    snapshot.pop();
+impl Glass {
+    /// Con el contexto de la `GLArea` activo.
+    pub fn new(es: bool) -> Result<Glass, String> {
+        load_functions();
+        // SAFETY: hay un contexto OpenGL activo y todos los objetos son de este contexto.
+        unsafe {
+            let gl = glow::Context::from_loader_function(|name| epoxy::get_proc_addr(name));
+            let head = if es { "#version 300 es\nprecision highp float;\n" } else { "#version 330 core\n" };
+            let program = gl.create_program()?;
+            let mut shaders = Vec::new();
+            for (kind, source) in [(glow::VERTEX_SHADER, VERTEX), (glow::FRAGMENT_SHADER, FRAGMENT)] {
+                let shader = gl.create_shader(kind)?;
+                gl.shader_source(shader, &format!("{head}{source}"));
+                gl.compile_shader(shader);
+                if !gl.get_shader_compile_status(shader) {
+                    return Err(gl.get_shader_info_log(shader));
                 }
-                None => gradient(snapshot, &window),
+                gl.attach_shader(program, shader);
+                shaders.push(shader);
             }
-            for (index, part) in self.parts.borrow().iter().enumerate() {
-                if let Some(bounds) = part.compute_bounds(&*widget) {
-                    let radius = if index == 2 { 30.0 } else { bounds.height().min(bounds.width()) / 2.0 };
-                    self.pane(snapshot, &bounds, radius.min(30.0), width, height);
+            gl.link_program(program);
+            if !gl.get_program_link_status(program) {
+                return Err(gl.get_program_info_log(program));
+            }
+            for shader in shaders {
+                gl.delete_shader(shader);
+            }
+            let vao = gl.create_vertex_array()?;
+            Ok(Glass { gl, program, vao })
+        }
+    }
+
+    pub fn draw(&self, size: (i32, i32), scale: f32, mouse: (f32, f32), density: f32, panes: &[Pane]) {
+        let gl = &self.gl;
+        let scaled = |r: [f32; 4]| r.map(|v| v * scale);
+        // SAFETY: GTK llama a `render` con este contexto activo.
+        unsafe {
+            gl.disable(glow::SCISSOR_TEST);
+            gl.clear_color(0.0, 0.0, 0.0, 0.0);
+            gl.clear(glow::COLOR_BUFFER_BIT);
+            gl.enable(glow::BLEND);
+            gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+            gl.enable(glow::SCISSOR_TEST);
+            gl.use_program(Some(self.program));
+            gl.bind_vertex_array(Some(self.vao));
+            let at = |name: &str| gl.get_uniform_location(self.program, name);
+            gl.uniform_2_f32(at("u_size").as_ref(), size.0 as f32, size.1 as f32);
+            gl.uniform_2_f32(at("u_mouse").as_ref(), mouse.0 * scale, mouse.1 * scale);
+            gl.uniform_1_f32(at("u_density").as_ref(), density);
+            gl.uniform_1_f32(at("u_scale").as_ref(), scale);
+            let [rect_at, trail_at, radius_at, alpha_at, accent_at] =
+                ["u_rect", "u_trail", "u_radius", "u_alpha", "u_accent"].map(at);
+            for pane in panes {
+                let rect = scaled(pane.rect);
+                let trail = scaled(pane.trail);
+                let margin = 44.0 * scale;
+                // Solo se sombrea lo que ocupa el panel y su sombra.
+                let mut left = rect[0];
+                let mut top = rect[1];
+                let mut right = rect[0] + rect[2];
+                let mut bottom = rect[1] + rect[3];
+                if trail[2] > 0.0 {
+                    left = left.min(trail[0]);
+                    top = top.min(trail[1]);
+                    right = right.max(trail[0] + trail[2]);
+                    bottom = bottom.max(trail[1] + trail[3]);
                 }
-                widget.snapshot_child(part, snapshot);
-            }
-        }
-    }
-
-    impl Backdrop {
-        fn pane(&self, snapshot: &gtk4::Snapshot, bounds: &graphene::Rect, radius: f32, width: f32, height: f32) {
-            let shape = gsk::RoundedRect::from_rect(*bounds, radius);
-            let shade = gdk::RGBA::new(0.08, 0.05, 0.02, 0.30);
-            snapshot.append_outset_shadow(&shape, &shade, 0.0, 12.0, 0.0, 34.0);
-            let white = |alpha: f32| gdk::RGBA::new(1.0, 1.0, 1.0, alpha);
-            let tint = self.tint.get();
-
-            let soft = self.soft.borrow();
-            snapshot.push_rounded_clip(&shape);
-            match soft.as_ref() {
-                Some(texture) => {
-                    // Borde: el fondo ampliado, como visto a través del canto del cristal.
-                    snapshot.append_texture(texture, &cover(texture, width, height, 1.07));
-                    snapshot.append_color(&white(tint * 0.82), bounds);
-                    let inner = bounds.inset_r(5.0, 5.0);
-                    snapshot.push_rounded_clip(&gsk::RoundedRect::from_rect(inner, (radius - 5.0).max(4.0)));
-                    snapshot.append_texture(texture, &cover(texture, width, height, 1.0));
-                    snapshot.append_color(&white(tint), bounds);
-                    snapshot.pop();
+                (left, top, right, bottom) = (left - margin, top - margin, right + margin, bottom + margin);
+                if let Some(clip) = pane.clip.map(scaled) {
+                    (left, top) = (left.max(clip[0]), top.max(clip[1]));
+                    (right, bottom) = (right.min(clip[0] + clip[2]), bottom.min(clip[1] + clip[3]));
                 }
-                None => snapshot.append_color(&white(tint), bounds),
+                if right <= left || bottom <= top {
+                    continue;
+                }
+                gl.scissor(left as i32, size.1 - bottom as i32, (right - left) as i32, (bottom - top) as i32);
+                gl.uniform_4_f32(rect_at.as_ref(), rect[0], rect[1], rect[2], rect[3]);
+                gl.uniform_4_f32(trail_at.as_ref(), trail[0], trail[1], trail[2], trail[3]);
+                gl.uniform_1_f32(radius_at.as_ref(), pane.radius * scale);
+                gl.uniform_1_f32(alpha_at.as_ref(), pane.alpha);
+                gl.uniform_1_f32(accent_at.as_ref(), if pane.accent { 1.0 } else { 0.0 });
+                gl.draw_arrays(glow::TRIANGLES, 0, 3);
             }
-            snapshot.pop();
-
-            // Brillo arriba, reflejo abajo y un filo claro alrededor.
-            snapshot.append_inset_shadow(&shape, &white(0.90), 0.0, 1.5, 0.0, 1.0);
-            snapshot.append_inset_shadow(&shape, &white(0.35), 0.0, -1.5, 0.0, 2.0);
-            snapshot.append_border(&shape, &[1.0; 4], &[white(0.55); 4]);
-        }
-    }
-
-    /// El fondo cubre la ventana sin deformarse.
-    fn cover(texture: &gdk::Texture, width: f32, height: f32, zoom: f32) -> graphene::Rect {
-        let (tw, th) = (texture.width() as f32, texture.height() as f32);
-        let scale = (width / tw).max(height / th) * zoom;
-        graphene::Rect::new((width - tw * scale) / 2.0, (height - th * scale) / 2.0, tw * scale, th * scale)
-    }
-
-    fn gradient(snapshot: &gtk4::Snapshot, window: &graphene::Rect) {
-        let stops = [
-            gsk::ColorStop::new(0.0, gdk::RGBA::new(0.55, 0.40, 0.27, 1.0)),
-            gsk::ColorStop::new(0.55, gdk::RGBA::new(0.86, 0.73, 0.55, 1.0)),
-            gsk::ColorStop::new(1.0, gdk::RGBA::new(0.33, 0.40, 0.58, 1.0)),
-        ];
-        let start = graphene::Point::new(0.0, 0.0);
-        let end = graphene::Point::new(window.width(), window.height());
-        snapshot.append_linear_gradient(window, &start, &end, &stops);
-    }
-}
-
-glib::wrapper! {
-    pub struct Backdrop(ObjectSubclass<imp::Backdrop>)
-        @extends gtk4::Widget,
-        @implements gtk4::Accessible, gtk4::Buildable, gtk4::ConstraintTarget;
-}
-
-impl Backdrop {
-    pub fn new(top: &impl IsA<gtk4::Widget>, side: &impl IsA<gtk4::Widget>,
-               panel: &impl IsA<gtk4::Widget>, bottom: &impl IsA<gtk4::Widget>) -> Self {
-        let backdrop: Self = glib::Object::new();
-        for part in [top.upcast_ref(), side.upcast_ref(), panel.upcast_ref(), bottom.upcast_ref()] {
-            let part: &gtk4::Widget = part;
-            part.set_parent(&backdrop);
-            backdrop.imp().parts.borrow_mut().push(part.clone());
-        }
-        backdrop
-    }
-
-    /// `tint`: cuánto blanco lleva el cristal. `blur`: radio del desenfoque.
-    pub fn set_look(&self, image: Option<&Path>, tint: f32, blur: usize) {
-        let pixbuf = image.and_then(|path| Pixbuf::from_file_at_scale(path, 2200, 2200, true).ok());
-        let soft = pixbuf.as_ref().and_then(|full| blurred(full, blur));
-        // Sobre fondos oscuros hace falta más blanco para que el texto se lea.
-        let lift = soft.as_ref().map_or(0.0, |(_, light)| (0.6 - light).max(0.0) * 0.45);
-        self.imp().tint.set((tint + lift).min(0.92));
-        self.imp().sharp.replace(pixbuf.as_ref().map(|p| texture(p, p.read_pixel_bytes())));
-        self.imp().soft.replace(soft.map(|(texture, _)| texture));
-        self.queue_draw();
-    }
-}
-
-fn texture(pixbuf: &Pixbuf, pixels: glib::Bytes) -> gdk::Texture {
-    let format = if pixbuf.has_alpha() { gdk::MemoryFormat::R8g8b8a8 } else { gdk::MemoryFormat::R8g8b8 };
-    gdk::MemoryTexture::new(pixbuf.width(), pixbuf.height(), format, &pixels, pixbuf.rowstride() as usize).upcast()
-}
-
-/// Copia pequeña desenfocada (tres pasadas de caja ≈ gaussiana) y su luminosidad media.
-fn blurred(full: &Pixbuf, radius: usize) -> Option<(gdk::Texture, f32)> {
-    let width = 420.min(full.width());
-    let height = (full.height() * width / full.width()).max(1);
-    let small = full.scale_simple(width, height, InterpType::Bilinear)?;
-    let (w, h) = (small.width() as usize, small.height() as usize);
-    let (channels, stride) = (small.n_channels() as usize, small.rowstride() as usize);
-    let mut pixels = small.read_pixel_bytes().to_vec();
-    pixels.resize(stride * h, 0);
-    for _ in 0..3 {
-        for y in 0..h {
-            box_line(&mut pixels, y * stride, channels, w, channels, radius);
-        }
-        for x in 0..w {
-            box_line(&mut pixels, x * channels, stride, h, channels, radius);
-        }
-    }
-    let mut light = 0.0;
-    for y in 0..h {
-        for x in 0..w {
-            let p = &pixels[y * stride + x * channels..];
-            light += 0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2]);
-        }
-    }
-    light /= 255.0 * (w * h) as f32;
-    Some((texture(&small, glib::Bytes::from_owned(pixels)), light))
-}
-
-/// Media móvil sobre una fila o columna: `step` separa un píxel del siguiente.
-fn box_line(pixels: &mut [u8], start: usize, step: usize, length: usize, channels: usize, radius: usize) {
-    for channel in 0..channels {
-        let line: Vec<u32> = (0..length).map(|i| u32::from(pixels[start + i * step + channel])).collect();
-        let at = |i: isize| line[i.clamp(0, length as isize - 1) as usize];
-        let r = radius as isize;
-        let mut sum: u32 = (-r..=r).map(at).sum();
-        for i in 0..length as isize {
-            pixels[start + i as usize * step + channel] = (sum / (2 * radius as u32 + 1)) as u8;
-            sum = sum + at(i + r + 1) - at(i - r);
+            gl.disable(glow::SCISSOR_TEST);
+            gl.bind_vertex_array(None);
+            gl.use_program(None);
         }
     }
 }

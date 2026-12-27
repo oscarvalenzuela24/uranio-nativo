@@ -3,7 +3,7 @@
 App de iPhone (SwiftUI, sin librerías) y dashboard para Linux.
 
 - **iPhone (iOS 26):** inicio con la clase de ahora, tareas de Google Classroom y manuales con avisos, horario, calificaciones, asistencia, exámenes, agenda, fotos y archivos. Widgets de clase, entregas y examen.
-- **PC:** app nativa en Rust con GTK4 (`linux/`), con paneles de cristal sobre tu fondo de pantalla; recibe los datos del iPhone.
+- **PC:** app nativa en Rust con GTK4 (`linux/`), transparente y con cristal líquido dibujado por la GPU; recibe los datos del iPhone. Para el esmerilado, el compositor debe desenfocar la ventana `com.uranio.Uranio` (en Hyprland, `no_blur = false`).
 
 ## PC
 
