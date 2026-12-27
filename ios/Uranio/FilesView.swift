@@ -23,7 +23,7 @@ struct FilesView: View {
                     .disabled(busy)
                 if !status.isEmpty { Text(status).font(.caption).foregroundStyle(.secondary) }
             }
-            .card(.blue)
+            .card()
             SectionTitle(text: "Recibir de la PC")
             inbox
         }
@@ -44,7 +44,7 @@ struct FilesView: View {
                 item(file)
             }
         }
-        .card(.green)
+        .card()
     }
 
     private func item(_ file: RemoteFile) -> some View {

@@ -44,6 +44,30 @@ func event(_ calendar: String, _ hour: Double) -> EventItem {
 let kept = [event("Peta", 12), event("Peta", 13), event("Casa", 14), event("Casa", 16)].withoutRepeats()
 check(kept.map(\.id) == ["Peta13.0", "Casa14.0", "Casa16.0"], "repetidos: \(kept.map(\.id))")
 
+// Clases, exámenes y avisos.
+let monday = Calendar.current.date(from: DateComponents(year: 2030, month: 3, day: 4, hour: 6))!
+var plan = SchoolData()
+plan.blocks = [
+    ClassBlock(day: 1, order: 1, start: "7:00", end: "7:50", subject: "Física", room: "A-1"),
+    ClassBlock(day: 1, order: 2, start: "7:50", end: "8:40", subject: "Física", room: "A-1"),
+    ClassBlock(day: 1, order: 3, start: "8:40", end: "9:30", subject: "Arte", room: "A-1"),
+    ClassBlock(day: 1, order: 4, start: "9:30", end: "10:00", isBreak: true),
+    ClassBlock(day: 1, order: 5, start: "10:00", end: "10:50", subject: "Inglés", room: "B-2"),
+    ClassBlock(day: 2, order: 1, start: "7:00", end: "7:50", subject: "Arte", room: "A-1"),
+]
+plan.exams = [Exam(date: "2030-03-05", time: "09:00", subject: "Química")]
+plan.absences = [Absence(subject: "Inglés", limit: 5, count: 4)]
+let lessons = Plan.lessons(plan.blocks, plan.exams, from: monday, days: 2)
+check(lessons.map(\.subject) == ["Física", "Arte", "Inglés", "Química"], "clases: \(lessons)")
+check(lessons[0].next == "Arte · 8:40 · A-1", "sigue: \(lessons[0].next)")
+check(lessons[3].isExam && Plan.clock(lessons[3].end) == "9:00", "examen: \(lessons[3])")
+let notices = Plan.classAlerts(plan, from: monday, lead: 10)
+check(notices.filter { $0.date < monday.addingTimeInterval(86400) }.map(\.target) == ["Física", "Inglés"], "avisos: \(notices)")
+check(notices[1].body == "Salón B-2 · Empieza a las 10:00 · Solo te queda 1 falta", "aviso: \(notices[1].body)")
+let work = DueItem(id: "1", title: "Maqueta", course: "", due: monday.addingTimeInterval(86400))
+let nights = Plan.nightAlerts(plan, [work], from: monday)
+check(nights.first?.body == "Examen de Química a las 9:00\nEntrega: Maqueta", "noche: \(nights)")
+
 // Importación de la base anterior.
 guard let legacy = Legacy.read(database: URL(fileURLWithPath: CommandLine.arguments[1])) else {
     print("FALLA: no se abrió la base")

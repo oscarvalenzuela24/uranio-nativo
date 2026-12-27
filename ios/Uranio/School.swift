@@ -4,12 +4,14 @@ import UserNotifications
 
 @MainActor @Observable
 final class SchoolStore {
+    static let shared = SchoolStore()
+
     private(set) var data = SchoolData()
 
     var examReminders = UserDefaults.standard.object(forKey: "exams.reminder") as? Bool ?? true {
         didSet {
             UserDefaults.standard.set(examReminders, forKey: "exams.reminder")
-            scheduleReminders()
+            Alerts.refresh()
         }
     }
 
@@ -26,23 +28,7 @@ final class SchoolStore {
         change(&data)
         try? FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
         try? JSONEncoder().encode(data).write(to: file, options: .atomic)
-        scheduleReminders()
-    }
-
-    /// Víspera de cada examen a las 20:30.
-    private func scheduleReminders() {
-        var alerts: [PendingAlert] = []
-        if examReminders {
-            for exam in data.exams {
-                guard let day = exam.day,
-                      let eve = Calendar.current.date(byAdding: .day, value: -1, to: day),
-                      let when = Calendar.current.date(bySettingHour: 20, minute: 30, second: 0, of: eve) else { continue }
-                alerts.append(PendingAlert(id: "exam-\(exam.id)", date: when,
-                                           title: "📚 Mañana: examen de \(exam.subject)",
-                                           body: "Es a las \(exam.time). Prepara tus cosas desde hoy."))
-            }
-        }
-        Alerts.replace("exam-", with: alerts, limit: 12)
+        Alerts.refresh()
     }
 }
 

@@ -10,7 +10,7 @@ struct GradesView: View {
 
     var body: some View {
         ZStack {
-            Aurora()
+            Backdrop()
             ScrollView {
                 comparison
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible())], spacing: 14) {
@@ -49,7 +49,7 @@ struct GradesView: View {
         if !graded.isEmpty {
             Chart(graded) { course in
                 BarMark(x: .value("Promedio", course.average ?? 0), y: .value("Materia", course.subject))
-                    .foregroundStyle(Theme.color(course.subject).gradient)
+                    .foregroundStyle(Theme.color(course.subject))
                     .cornerRadius(8)
                     .annotation(position: .trailing) {
                         Text(String(format: "%.0f", course.average ?? 0)).font(.caption.bold())
@@ -76,7 +76,7 @@ struct GradesView: View {
                 .lineLimit(2, reservesSpace: true)
         }
         .frame(maxWidth: .infinity)
-        .card(color, touch: true)
+        .card()
         .scrollPop()
     }
 }
@@ -120,7 +120,7 @@ private struct CourseView: View {
                     .disabled(course.defined >= 100)
                 }
             }
-            .auroraList()
+            .backdropList()
             .navigationTitle(course.subject)
             .sheet(item: $editing) { part in
                 PartEditor(part: part, available: 100 - course.parts.filter { $0.id != part.id }.reduce(0) { $0 + $1.weight }) { saved in
@@ -159,7 +159,7 @@ private struct Simulator: View {
             Ring(progress: total / 100, color: reached ? .green : .pink, size: 150) {
                 VStack(spacing: 0) {
                     Text(String(format: "%.1f", total))
-                        .font(.system(size: 36, weight: .heavy, design: .rounded))
+                        .font(.system(size: 36, weight: .semibold))
                         .contentTransition(.numericText(value: total))
                     Text(reached ? "llegas" : "no llegas").font(.caption).foregroundStyle(.secondary)
                 }
@@ -232,7 +232,7 @@ struct AbsencesView: View {
 
     var body: some View {
         ZStack {
-            Aurora()
+            Backdrop()
             ScrollView {
                 VStack(spacing: 12) {
                     ForEach(school.data.absences) { absence in
@@ -285,7 +285,7 @@ struct AbsencesView: View {
             Button("Sumar falta", systemImage: "plus") { set(absence, \.count, absence.count + 1) }
                 .labelStyle(.iconOnly).buttonStyle(.glassProminent).tint(color(absence))
         }
-        .card(color(absence), touch: true)
+        .card()
         .scrollPop()
     }
 
@@ -309,7 +309,7 @@ struct ExamsView: View {
     var body: some View {
         @Bindable var school = school
         List {
-            Toggle("Avisar la víspera a las 20:30", isOn: $school.examReminders)
+            Toggle("Avisar 7, 3 y 1 días antes", isOn: $school.examReminders)
             ForEach(school.data.upcomingExams) { exam in
                 VStack(alignment: .leading) {
                     Text(exam.subject)
@@ -323,7 +323,7 @@ struct ExamsView: View {
                 }
             }
         }
-        .auroraList()
+        .backdropList()
         .navigationTitle("Exámenes")
         .toolbar { Button("Agregar examen", systemImage: "plus") { adding = true } }
         .sheet(isPresented: $adding) { AddExamView() }

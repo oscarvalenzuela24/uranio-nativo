@@ -2,7 +2,7 @@ import Charts
 import SwiftUI
 
 private enum HomeSheet: String, Identifiable {
-    case task, exam, schedule, computer
+    case task, exam, schedule, computer, alerts
     var id: String { rawValue }
 }
 
@@ -29,18 +29,6 @@ struct HomeView: View {
 
     private var pending: [TaskItem] { tasks.tasks.filter { !$0.done } }
 
-    private var greeting: String {
-        let hour = Calendar.current.component(.hour, from: .now)
-        if hour < 12 { return "Buenos días" }
-        if hour < 19 { return "Buenas tardes" }
-        return "Buenas noches"
-    }
-
-    /// El color de la clase en curso tiñe el fondo.
-    private var mood: Color? {
-        school.data.blocks.current(at: .now).map { Theme.color($0.block.subject) }
-    }
-
     private var load: [DayLoad] {
         let today = Calendar.current.startOfDay(for: .now)
         return (0..<14).compactMap { offset -> DayLoad? in
@@ -61,28 +49,33 @@ struct HomeView: View {
     }
 
     var body: some View {
+        TimelineView(.periodic(from: .now, by: 20)) { context in
+            page(NowState.find(school, agenda, at: context.date))
+        }
+    }
+
+    private func page(_ now: NowState) -> some View {
         NavigationStack {
             ZStack(alignment: .bottomTrailing) {
-                Aurora(animated: true, tint: mood)
+                Backdrop(tint: now.color)
                 ScrollView {
-                    VStack(spacing: 16) {
-                        header.appear(0)
-                        sensors.appear(0.04)
-                        NowCard().tilt().appear(0.08)
-                        urgent.appear(0.12)
+                    VStack(spacing: 18) {
+                        hero(now)
+                        figures
+                        urgent
                         SectionTitle(text: "Tu semana")
-                        week.appear(0.16)
-                        agendaOfDay.scrollPop()
-                        if hasSchool { stats.scrollPop() }
+                        week
+                        agendaOfDay
+                        deliveries
                         if !school.data.blocks.isEmpty {
                             SectionTitle(text: "Carga de dos semanas")
-                            chart.scrollPop()
+                            chart
                         }
-                        deliveries
                     }
-                    .padding(.horizontal)
+                    .padding(.horizontal, 20)
                     .padding(.bottom, 90)
                 }
+                .scrollIndicators(.hidden)
                 .refreshable {
                     await tasks.refresh()
                     await agenda.load(ask: false)
@@ -99,56 +92,50 @@ struct HomeView: View {
                 case .exam: AddExamView()
                 case .schedule: PasteScheduleView()
                 case .computer: NavigationStack { PCView() }
+                case .alerts: AlertSettingsView()
                 }
             }
             .sensoryFeedback(.success, trigger: burst)
         }
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)).uppercased())
-                .font(.caption.weight(.bold)).kerning(1.6).foregroundStyle(.secondary)
-            Text(greeting)
-                .font(.system(size: 38, weight: .heavy))
-                .fontWidth(.expanded)
-                .minimumScaleFactor(0.6)
-                .lineLimit(1)
-                .foregroundStyle(LinearGradient(colors: [.white, .white.opacity(0.65)], startPoint: .top, endPoint: .bottom))
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, 14)
-    }
-
     private func members(of group: Urgency) -> [TaskItem] {
         pending.filter { $0.urgency() == group }
     }
 
-    private var hasSchool: Bool {
-        !school.data.absences.isEmpty || school.data.grades.contains { $0.average != nil }
-    }
+    // MARK: Ahora
 
-    // MARK: Estado
-
-    private var sensors: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
-            sensor("PC", pcText, pcColor) { sheet = .computer }
-            sensor("Tareas", taskText, taskColor) { go(.tasks) }
-            if let event = agenda.events.first(where: { $0.isWorkout && $0.end > .now }) {
-                sensor("Peta", "\(event.shortTitle), \(moment(event.start))", .green) { go(.agenda) }
+    /// Lo que toca ahora ocupa casi toda la pantalla; al bajar se aparta.
+    private func hero(_ now: NowState) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 18) {
+                Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                    .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                Spacer()
+                Button { sheet = .computer } label: {
+                    Image(systemName: "desktopcomputer")
+                        .overlay(alignment: .topTrailing) {
+                            Circle().fill(pcColor).frame(width: 7, height: 7).offset(x: 4, y: -3)
+                        }
+                }
+                .accessibilityLabel("PC: \(pc.isPaired ? pc.status : "sin vincular")")
+                Button { sheet = .alerts } label: { Image(systemName: "bell") }
+                    .accessibilityLabel("Avisos")
             }
-            if let exam = school.data.upcomingExams.first {
-                sensor("Escuela", examText(exam), .orange) { go(.school) }
-            } else {
-                let empty = school.data.blocks.isEmpty
-                sensor("Escuela", empty ? "Sin horario" : "Sin exámenes", empty ? .gray : .green) { go(.school) }
-            }
+            .buttonStyle(.plain)
+            .font(.body.weight(.medium))
+            Spacer(minLength: 20)
+            NowDetails(now: now, large: true)
         }
-    }
-
-    private var pcText: String {
-        if !pc.isPaired { return "Vincular" }
-        return pc.status.isEmpty ? "Vinculada" : pc.status
+        .padding(.top, 12)
+        .padding(.bottom, 16)
+        .containerRelativeFrame(.vertical) { height, _ in height * 0.68 }
+        .scrollTransition(.interactive, axis: .vertical) { content, phase in
+            content
+                .opacity(phase.value < 0 ? 1 + phase.value : 1)
+                .scaleEffect(phase.value < 0 ? 1 + phase.value * 0.08 : 1, anchor: .bottomLeading)
+                .blur(radius: phase.value < 0 ? -phase.value * 10 : 0)
+        }
     }
 
     private var pcColor: Color {
@@ -156,48 +143,37 @@ struct HomeView: View {
         return pc.status.isEmpty || pc.status.hasPrefix("Sincroniz") || pc.status == "Vinculada" ? .green : .orange
     }
 
-    private var taskText: String {
-        if !tasks.signedIn && pending.isEmpty { return "Conectar Classroom" }
+    // MARK: Cifras
+
+    private var figures: some View {
         let soon = members(of: .now).count
-        if soon > 0 { return soon == 1 ? "1 urgente" : "\(soon) urgentes" }
-        if pending.isEmpty { return "Al día" }
-        return pending.count == 1 ? "1 pendiente" : "\(pending.count) pendientes"
-    }
-
-    private var taskColor: Color {
-        if !members(of: .now).isEmpty { return .red }
-        return pending.isEmpty ? .green : .blue
-    }
-
-    private func examText(_ exam: Exam) -> String {
-        let days = exam.daysLeft(from: .now)
-        if days == 0 { return "Examen hoy" }
-        return days == 1 ? "Examen mañana" : "Examen en \(days) días"
-    }
-
-    private func moment(_ date: Date) -> String {
-        let time = date.formatted(date: .omitted, time: .shortened)
-        if Calendar.current.isDateInToday(date) { return "hoy \(time)" }
-        if Calendar.current.isDateInTomorrow(date) { return "mañana \(time)" }
-        return date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
-    }
-
-    private func sensor(_ name: String, _ value: String, _ color: Color, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Circle().fill(color).frame(width: 7, height: 7)
-                    Text(name).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                }
-                Text(value).font(.footnote.weight(.bold)).lineLimit(1).minimumScaleFactor(0.75)
+        let grades: [Double] = school.data.grades.compactMap(\.average)
+        return HStack(alignment: .top, spacing: 0) {
+            figure("\(soon)", soon == 1 ? "urgente" : "urgentes", soon > 0 ? .red : .primary) { go(.tasks) }
+            figure("\(members(of: .week).count)", "esta semana", .primary) { go(.tasks) }
+            if let exam = school.data.upcomingExams.first {
+                let days = exam.daysLeft(from: .now)
+                figure(days == 0 ? "Hoy" : "\(days) d", "examen", days <= 3 ? .orange : .primary) { go(.school) }
             }
+            if !grades.isEmpty {
+                figure(String(format: "%.0f", grades.reduce(0, +) / Double(grades.count)), "promedio", .primary) { go(.school) }
+            }
+        }
+    }
+
+    private func figure(_ value: String, _ label: String, _ color: Color, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(value).font(.system(size: 28, weight: .semibold)).monospacedDigit().foregroundStyle(color)
+                    .contentTransition(.numericText())
+                Text(label).font(.caption).foregroundStyle(.secondary)
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 18))
     }
 
     // MARK: Urgente
@@ -238,32 +214,6 @@ struct HomeView: View {
         return parts.joined(separator: " · ")
     }
 
-    private var stats: some View {
-        let grades: [Double] = school.data.grades.compactMap(\.average)
-        let average: Double = grades.isEmpty ? 0 : grades.reduce(0, +) / Double(grades.count)
-        var missed = 0
-        var worst = 0.0
-        for absence in school.data.absences {
-            missed += absence.count
-            worst = max(worst, absence.used)
-        }
-        return HStack(spacing: 12) {
-            if !grades.isEmpty { stat(String(format: "%.0f", average), "promedio", average / 100, .green) }
-            if !school.data.absences.isEmpty { stat("\(missed)", "faltas", worst, worst >= 0.8 ? .red : .orange) }
-        }
-    }
-
-    private func stat(_ value: String, _ label: String, _ progress: Double, _ color: Color) -> some View {
-        VStack(spacing: 8) {
-            Ring(progress: progress, color: color, size: 66) {
-                Text(value).font(.system(size: 21, weight: .bold, design: .rounded)).contentTransition(.numericText())
-            }
-            Text(label).font(.caption).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-        .card(color, touch: true)
-    }
-
     // MARK: Semana
 
     private var week: some View {
@@ -274,8 +224,6 @@ struct HomeView: View {
                 dayButton(date)
             }
         }
-        .padding(6)
-        .glassEffect(.regular, in: .rect(cornerRadius: 28))
         .sensoryFeedback(.selection, trigger: day)
     }
 
@@ -285,20 +233,18 @@ struct HomeView: View {
             task.due.map { Calendar.current.isDate($0, inSameDayAs: date) } == true
         }
         return Button {
-            withAnimation(.bouncy(duration: 0.45)) { day = date }
+            withAnimation(.smooth(duration: 0.3)) { day = date }
         } label: {
             VStack(spacing: 4) {
                 Text(date.formatted(.dateTime.weekday(.narrow))).font(.caption2.bold()).foregroundStyle(.secondary)
-                Text(date.formatted(.dateTime.day())).font(.system(.title3, design: .rounded, weight: .bold))
+                Text(date.formatted(.dateTime.day())).font(.system(.title3, weight: .bold))
                 Circle().fill(busy ? Color.orange : Color.clear).frame(width: 5, height: 5)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
             .background {
                 if selected {
-                    RoundedRectangle(cornerRadius: 22)
-                        .fill(LinearGradient(colors: [.blue, .indigo], startPoint: .top, endPoint: .bottom))
-                        .shadow(color: .blue.opacity(0.6), radius: 10)
+                    RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.13))
                         .matchedGeometryEffect(id: "day", in: strip)
                 }
             }
@@ -308,7 +254,7 @@ struct HomeView: View {
     }
 
     private var agendaOfDay: some View {
-        let slots = school.data.blocks.slots(on: day)
+        let slots = school.data.blocks.merged(on: day)
         let exams = school.data.exams(on: day)
         let due = pending.filter { task in
             task.due.map { Calendar.current.isDate($0, inSameDayAs: day) } == true
@@ -322,7 +268,8 @@ struct HomeView: View {
             if exams.isEmpty {
                 ForEach(slots, id: \.block.id) { slot in
                     line(slot.block.start, slot.block.isBreak ? "Receso" : slot.block.subject,
-                         slot.block.isBreak ? .gray : Theme.color(slot.block.subject))
+                         slot.block.isBreak ? .gray : Theme.color(slot.block.subject), slot.block.room)
+                        .opacity(slot.end < .now ? 0.4 : 1)
                 }
             }
             ForEach(due) { task in
@@ -341,14 +288,16 @@ struct HomeView: View {
         .transition(.blurReplace)
     }
 
-    private func line(_ time: String, _ title: String, _ color: Color) -> some View {
+    private func line(_ time: String, _ title: String, _ color: Color, _ place: String = "") -> some View {
         HStack(spacing: 12) {
             Text(time)
                 .font(.caption.weight(.semibold).monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(width: 62, alignment: .trailing)
-            Capsule().fill(color.gradient).frame(width: 4, height: 24)
+            Capsule().fill(color).frame(width: 4, height: 24)
             Text(title).font(.subheadline.weight(.semibold)).lineLimit(2)
+            Spacer(minLength: 0)
+            if !place.isEmpty { Text(place).font(.caption).foregroundStyle(.secondary) }
         }
     }
 
@@ -364,7 +313,7 @@ struct HomeView: View {
             caption(picked)
             plot(days, picked)
         }
-        .card(.blue)
+        .card()
         .sensoryFeedback(.selection, trigger: picked?.date)
     }
 
@@ -385,21 +334,14 @@ struct HomeView: View {
     private func plot(_ days: [DayLoad], _ picked: DayLoad?) -> some View {
         Chart {
             ForEach(days) { item in
-                AreaMark(x: .value("Día", item.date), y: .value("Horas", item.hours))
-                    .interpolationMethod(.monotone)
-                    .foregroundStyle(Color.blue.opacity(0.3).gradient)
-                LineMark(x: .value("Día", item.date), y: .value("Horas", item.hours))
-                    .interpolationMethod(.monotone)
-                    .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round))
-                    .foregroundStyle(Color.cyan)
+                BarMark(x: .value("Día", item.date, unit: .day), y: .value("Horas", item.hours), width: .ratio(0.5))
+                    .cornerRadius(4)
+                    .foregroundStyle(Color.white.opacity(picked?.date == item.date ? 0.55 : 0.2))
                 if !item.due.isEmpty {
-                    PointMark(x: .value("Día", item.date), y: .value("Horas", item.hours))
-                        .symbolSize(Double(60 + item.due.count * 40))
+                    PointMark(x: .value("Día", item.date, unit: .day), y: .value("Horas", item.hours + 0.5))
+                        .symbolSize(Double(30 + item.due.count * 20))
                         .foregroundStyle(Color.orange)
                 }
-            }
-            if let picked {
-                RuleMark(x: .value("Día", picked.date)).foregroundStyle(Color.white.opacity(0.5))
             }
         }
         .chartXSelection(value: $scrub)
@@ -426,7 +368,7 @@ struct HomeView: View {
 
     private func delivery(_ task: TaskItem) -> some View {
         HStack(spacing: 12) {
-            Capsule().fill(Theme.color(task.course).gradient).frame(width: 5, height: 36)
+            Capsule().fill(Theme.color(task.course)).frame(width: 5, height: 36)
             VStack(alignment: .leading, spacing: 2) {
                 Text(task.title).font(.subheadline.weight(.bold)).lineLimit(2)
                 Text(task.course.isEmpty ? "Personal" : task.course)
@@ -435,7 +377,7 @@ struct HomeView: View {
             Spacer()
             if let due = task.due { DuePill(due: due) }
         }
-        .card(Theme.color(task.course), touch: true)
+        .card()
         .swipeToFinish {
             burst += 1
             withAnimation(.spring) { tasks.toggle(task) }
@@ -469,7 +411,7 @@ private struct QuickAdd: View {
                         .contentShape(.circle)
                 }
                 .buttonStyle(.plain)
-                .glassEffect(.regular.tint(.blue.opacity(0.7)).interactive(), in: .circle)
+                .glassEffect(.regular.interactive(), in: .circle)
                 .glassEffectID("main", in: drops)
             }
         }
@@ -493,135 +435,3 @@ private struct QuickAdd: View {
     }
 }
 
-/// Lo próximo con hora: una clase o un evento del calendario.
-private struct NextUp {
-    let title: String
-    let start: Date
-    let color: Color
-
-    @MainActor static func find(_ school: SchoolStore, _ agenda: AgendaStore, after now: Date) -> NextUp? {
-        let slot = school.data.blocks.next(after: now)
-        let event = agenda.events.first { !$0.allDay && $0.start > now }
-        if let event, slot == nil || event.start < slot!.start {
-            return NextUp(title: event.title, start: event.start, color: event.color)
-        }
-        return slot.map { NextUp(title: $0.block.subject, start: $0.start, color: Theme.color($0.block.subject)) }
-    }
-
-    /// «45′», «3 h» o «2 d».
-    func wait(from now: Date) -> String {
-        let minutes = Int(start.timeIntervalSince(now) / 60) + 1
-        if minutes < 100 { return "\(minutes)′" }
-        return minutes < 24 * 60 ? "\(minutes / 60) h" : "\(minutes / 1440) d"
-    }
-}
-
-/// Lo que toca ahora: examen, clase o evento; si no hay nada, lo siguiente.
-struct NowCard: View {
-    @Environment(SchoolStore.self) var school
-    @Environment(AgendaStore.self) var agenda
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 15)) { context in
-            content(context.date)
-        }
-    }
-
-    @ViewBuilder private func content(_ now: Date) -> some View {
-        let exams = school.data.exams(on: now)
-        if let exam = exams.first {
-            row(progress: 1, color: .orange, center: "📝", over: "HOY HAY EXAMEN", title: exam.subject, under: "A las \(exam.time)")
-        } else if let slot = school.data.blocks.current(at: now) {
-            current(slot, now)
-        } else if let event = agenda.events.first(where: { !$0.allDay && $0.start <= now && now < $0.end }) {
-            running(event, now)
-        } else if let next = NextUp.find(school, agenda, after: now) {
-            row(progress: 0, color: next.color, center: next.wait(from: now), over: "LO SIGUIENTE",
-                title: next.title, under: next.start.formatted(.dateTime.weekday(.wide).hour().minute()))
-        } else {
-            row(progress: 1, color: .green, center: "✓", over: "HOY", title: "Nada en la agenda",
-                under: "Buen momento para adelantar tareas")
-        }
-    }
-
-    private func running(_ event: EventItem, _ now: Date) -> some View {
-        let left = Int(event.end.timeIntervalSince(now) / 60) + 1
-        let length = max(1, event.end.timeIntervalSince(event.start))
-        return row(progress: now.timeIntervalSince(event.start) / length, color: event.color, center: "\(left)′",
-                   over: "AHORA", title: event.title,
-                   under: "Hasta las \(event.end.formatted(date: .omitted, time: .shortened))")
-    }
-
-    private func current(_ slot: ClassSlot, _ now: Date) -> some View {
-        let name = slot.block.isBreak ? "Receso" : slot.block.subject
-        let left = Int(slot.end.timeIntervalSince(now) / 60) + 1
-        let length = slot.end.timeIntervalSince(slot.start)
-        var under = "Hasta las \(slot.block.end)"
-        if let next = school.data.blocks.next(after: now) {
-            under = "Sigue: \(next.block.subject) · \(next.block.start)"
-        }
-        return row(progress: now.timeIntervalSince(slot.start) / length, color: Theme.color(name),
-                   center: "\(left)′", over: "AHORA \(slot.block.room)", title: name, under: under)
-    }
-
-    private func row(progress: Double, color: Color, center: String, over: String, title: String, under: String) -> some View {
-        HStack(spacing: 20) {
-            Ring(progress: progress, color: color, size: 104) {
-                Text(center).font(.system(size: 27, weight: .heavy, design: .rounded)).contentTransition(.numericText())
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                Text(over).font(.caption.weight(.heavy)).kerning(1.2).foregroundStyle(color)
-                Text(title).font(.title2.weight(.heavy)).fontWidth(.expanded).lineLimit(3).minimumScaleFactor(0.7)
-                Text(under).font(.caption).foregroundStyle(.secondary)
-            }
-        }
-        .padding(.vertical, 8)
-        .card(color, touch: true)
-    }
-}
-
-/// Barra sobre las pestañas, como el reproductor de música: qué toca ahora.
-struct NowAccessory: View {
-    @Environment(SchoolStore.self) var school
-    @Environment(AgendaStore.self) var agenda
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { context in
-            content(context.date)
-        }
-        .padding(.horizontal, 18)
-    }
-
-    @ViewBuilder private func content(_ now: Date) -> some View {
-        if let slot = school.data.blocks.current(at: now) {
-            running(slot)
-        } else if let next = NextUp.find(school, agenda, after: now) {
-            upcoming(next)
-        } else {
-            Label("Uranio", systemImage: "sparkles").font(.subheadline.weight(.semibold))
-        }
-    }
-
-    private func running(_ slot: ClassSlot) -> some View {
-        let name = slot.block.isBreak ? "Receso" : slot.block.subject
-        return HStack {
-            Circle().fill(Theme.color(name)).frame(width: 10, height: 10)
-            Text(name).font(.subheadline.weight(.semibold)).lineLimit(1)
-            Spacer()
-            Text(timerInterval: slot.start...slot.end, countsDown: true)
-                .font(.subheadline.monospacedDigit())
-                .multilineTextAlignment(.trailing)
-                .frame(width: 70, alignment: .trailing)
-        }
-    }
-
-    private func upcoming(_ next: NextUp) -> some View {
-        HStack {
-            Circle().fill(next.color).frame(width: 10, height: 10)
-            Text("Sigue \(next.title)").font(.subheadline.weight(.semibold)).lineLimit(1)
-            Spacer()
-            Text(next.start.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
-                .font(.caption).foregroundStyle(.secondary)
-        }
-    }
-}

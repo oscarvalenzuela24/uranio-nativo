@@ -23,7 +23,7 @@ struct PhotosView: View {
             Text(status.isEmpty ? "«Nuevas» revisa tus 50 fotos y videos más recientes y manda lo que falta." : status)
                 .font(.caption).foregroundStyle(.secondary)
         }
-        .card(.pink)
+        .card()
         .onChange(of: picked) { _, items in
             guard !items.isEmpty else { return }
             Task { await send(items) }

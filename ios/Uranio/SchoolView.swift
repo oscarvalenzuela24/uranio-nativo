@@ -15,13 +15,13 @@ struct SchoolView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                Aurora()
+                Backdrop()
                 ScrollView {
                     VStack(spacing: 14) {
                         if school.data.blocks.isEmpty {
                             start.appear(0)
                         } else {
-                            NowCard().tilt().appear(0)
+                            NowCard().appear(0)
                         }
                         LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible())], spacing: 14) {
                             NavigationLink { ScheduleView().navigationTransition(.zoom(sourceID: "horario", in: zoom)) } label: {
@@ -77,18 +77,18 @@ struct SchoolView: View {
             Spacer(minLength: 0)
             Button("Pegar") { pasting = true }.buttonStyle(.glassProminent)
         }
-        .card(.blue)
+        .card()
     }
 
     private func tile(_ title: String, _ detail: String, _ symbol: String, _ color: Color) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Image(systemName: symbol).font(.title).foregroundStyle(color.gradient)
+            Image(systemName: symbol).font(.title).foregroundStyle(color)
             Spacer(minLength: 8)
             Text(title).font(.headline)
             Text(detail).font(.caption).foregroundStyle(.secondary)
         }
         .frame(minHeight: 100)
-        .card(color, touch: true)
+        .card()
     }
 
     private func restore(_ url: URL) {
@@ -124,7 +124,7 @@ private struct ScheduleView: View {
 
     var body: some View {
         ZStack {
-            Aurora()
+            Backdrop()
             ScrollView {
                 VStack(spacing: 10) {
                     days
@@ -135,7 +135,7 @@ private struct ScheduleView: View {
                         }
                     } else {
                         ForEach(exams) { exam in
-                            Text("Examen \(exam.time) · \(exam.subject)").font(.headline).card(.orange)
+                            Text("Examen \(exam.time) · \(exam.subject)").font(.headline).card()
                         }
                     }
                 }
@@ -163,7 +163,7 @@ private struct ScheduleView: View {
                 .font(.subheadline.weight(.semibold))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 10)
-                .glassEffect(day == number ? Glass.regular.tint(.blue) : Glass.regular, in: .capsule)
+                .background(.white.opacity(day == number ? 0.16 : 0.055), in: .capsule)
                 .buttonStyle(.plain)
             }
         }
@@ -185,7 +185,7 @@ private struct ScheduleView: View {
                 }
                 .monospacedDigit()
                 .frame(width: 46, alignment: .trailing)
-                Capsule().fill(color.gradient).frame(width: 4)
+                Capsule().fill(color).frame(width: 4)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(block.isBreak ? "Receso" : block.subject).font(.subheadline.weight(.semibold))
                         .multilineTextAlignment(.leading)
@@ -195,7 +195,7 @@ private struct ScheduleView: View {
                 if slot?.block.id == block.id { Pill(text: "Ahora", color: .green) }
             }
             .fixedSize(horizontal: false, vertical: true)
-            .card(block.isBreak ? nil : color)
+            .card()
         }
         .buttonStyle(.plain)
     }

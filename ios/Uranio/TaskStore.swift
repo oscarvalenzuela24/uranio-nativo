@@ -1,9 +1,10 @@
 import Foundation
 import Observation
-import UserNotifications
 
 @MainActor @Observable
 final class TaskStore {
+    static let shared = TaskStore()
+
     private(set) var tasks: [TaskItem] = []
     private(set) var signedIn = false
     private(set) var busy = false
@@ -77,11 +78,16 @@ final class TaskStore {
     func toggle(_ task: TaskItem) {
         guard let index = tasks.firstIndex(where: { $0.id == task.id }) else { return }
         tasks[index].done.toggle()
+        Alerts.cancelSnooze(task.id)
         if !task.manual {
             if tasks[index].done { marked.insert(task.id) } else { marked.remove(task.id) }
             UserDefaults.standard.set(Array(marked), forKey: "tasks.done")
         }
         save()
+    }
+
+    func finish(_ id: String) {
+        if let task = tasks.first(where: { $0.id == id && !$0.done }) { toggle(task) }
     }
 
     func delete(_ task: TaskItem) {
@@ -93,51 +99,6 @@ final class TaskStore {
         tasks.sort { ($0.due ?? .distantFuture) < ($1.due ?? .distantFuture) }
         try? FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
         try? JSONEncoder().encode(tasks).write(to: file, options: .atomic)
-        Alerts.schedule(tasks)
-    }
-}
-
-struct PendingAlert {
-    let id: String
-    let date: Date
-    let title: String
-    let body: String
-}
-
-/// Avisos locales. Cada grupo (tareas, exámenes) sustituye solo los suyos.
-enum Alerts {
-    static func schedule(_ tasks: [TaskItem]) {
-        var alerts: [PendingAlert] = []
-        for task in tasks where !task.done {
-            guard let due = task.due else { continue }
-            for (before, label) in [(86400.0, "Falta 1 día"), (7200.0, "Faltan 2 horas")] {
-                alerts.append(PendingAlert(id: "task-\(task.id)-\(Int(before))", date: due.addingTimeInterval(-before),
-                                           title: label, body: task.title))
-            }
-        }
-        // iOS solo guarda 64 avisos pendientes: 50 de tareas y 12 de exámenes.
-        replace("task-", with: alerts, limit: 50)
-    }
-
-    static func replace(_ prefix: String, with alerts: [PendingAlert], limit: Int) {
-        let future = alerts.filter { $0.date > Date.now.addingTimeInterval(5) }
-        let next = Array(future.sorted { $0.date < $1.date }.prefix(limit))
-        let center = UNUserNotificationCenter.current()
-        center.getPendingNotificationRequests { pending in
-            let old = pending.map(\.identifier).filter { $0.hasPrefix(prefix) }
-            center.removePendingNotificationRequests(withIdentifiers: old)
-            guard !next.isEmpty else { return }
-            center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
-                guard granted else { return }
-                for alert in next {
-                    let content = UNMutableNotificationContent()
-                    content.title = alert.title
-                    content.body = alert.body
-                    content.sound = .default
-                    let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, alert.date.timeIntervalSinceNow), repeats: false)
-                    center.add(UNNotificationRequest(identifier: alert.id, content: content, trigger: trigger))
-                }
-            }
-        }
+        Alerts.refresh()
     }
 }

@@ -32,7 +32,7 @@ jobs:
         run: |
           sqlite3 /tmp/anterior.db < ios/Tests/anterior.sql
           cd ios
-          swiftc -o /tmp/pruebas Uranio/Models.swift Shared/SchoolModels.swift Uranio/ScheduleParser.swift Uranio/Legacy.swift Tests/main.swift
+          swiftc -o /tmp/pruebas Uranio/Models.swift Shared/SchoolModels.swift Shared/Snapshot.swift Shared/Plan.swift Uranio/ScheduleParser.swift Uranio/Legacy.swift Tests/main.swift
           /tmp/pruebas /tmp/anterior.db
 
       - name: XcodeGen

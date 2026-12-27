@@ -1,58 +1,34 @@
-import CoreMotion
 import SwiftUI
 
-/// Fondo de aurora que respira y toma el color de lo que está pasando.
-struct Aurora: View {
-    @Environment(\.accessibilityReduceMotion) var reduceMotion
-    var animated = false
+/// Fondo de tinta con un resplandor quieto del color de lo que está pasando.
+struct Backdrop: View {
     var tint: Color?
 
-    private static let colors: [Color] = [
-        Color(red: 0.05, green: 0.05, blue: 0.13), Color(red: 0.11, green: 0.10, blue: 0.36), Color(red: 0.04, green: 0.04, blue: 0.09),
-        Color(red: 0.05, green: 0.18, blue: 0.36), Color(red: 0.28, green: 0.12, blue: 0.48), Color(red: 0.30, green: 0.06, blue: 0.26),
-        Color(red: 0.02, green: 0.03, blue: 0.06), Color(red: 0.01, green: 0.12, blue: 0.18), Color(red: 0.06, green: 0.03, blue: 0.10),
-    ]
-
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !animated || reduceMotion)) { context in
-            mesh(context.date.timeIntervalSinceReferenceDate)
+        ZStack {
+            Theme.ink
+            if let tint {
+                RadialGradient(colors: [tint.opacity(0.42), tint.opacity(0.12), .clear],
+                               center: UnitPoint(x: 0.2, y: -0.05), startRadius: 0, endRadius: 620)
+                    .transition(.opacity)
+            }
         }
+        .animation(.easeInOut(duration: 0.8), value: tint)
         .ignoresSafeArea()
-    }
-
-    private func mesh(_ time: Double) -> MeshGradient {
-        let x = Float(0.5 + 0.28 * sin(time / 3.6))
-        let y = Float(0.45 + 0.22 * cos(time / 4.7))
-        let side = Float(0.5 + 0.20 * sin(time / 5.3))
-        let points: [SIMD2<Float>] = [
-            SIMD2(0, 0), SIMD2(0.5, 0), SIMD2(1, 0),
-            SIMD2(0, side), SIMD2(x, y), SIMD2(1, 1 - side),
-            SIMD2(0, 1), SIMD2(0.5, 1), SIMD2(1, 1),
-        ]
-        var colors = Self.colors
-        if let tint {
-            colors[1] = colors[1].mix(with: tint, by: 0.35)
-            colors[4] = colors[4].mix(with: tint, by: 0.45)
-        }
-        return MeshGradient(width: 3, height: 3, points: points, colors: colors)
     }
 }
 
 extension View {
-    /// Tarjeta de cristal líquido: el color va en el borde. Con `touch`, responde al dedo.
-    func card(_ tint: Color? = nil, touch: Bool = false) -> some View {
-        let base = tint.map { Glass.regular.tint($0.opacity(0.06)) } ?? Glass.regular
-        let edge = LinearGradient(colors: [(tint ?? .clear).opacity(0.55), (tint ?? .clear).opacity(0.10)],
-                                  startPoint: .topLeading, endPoint: .bottomTrailing)
-        return padding(16)
+    /// Superficie lisa, como la de la PC. El color se reserva para la franja de cada elemento.
+    func card() -> some View {
+        padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .glassEffect(touch ? base.interactive() : base, in: .rect(cornerRadius: 26))
-            .overlay { RoundedRectangle(cornerRadius: 26).strokeBorder(edge, lineWidth: 1).allowsHitTesting(false) }
+            .background(.white.opacity(0.055), in: .rect(cornerRadius: 18))
     }
 
-    /// Para listas y formularios sobre la aurora.
-    func auroraList() -> some View {
-        scrollContentBackground(.hidden).background(Aurora())
+    /// Para listas y formularios sobre el fondo.
+    func backdropList() -> some View {
+        scrollContentBackground(.hidden).background(Backdrop())
     }
 
     /// Las tarjetas se encogen y se apagan al salir de la pantalla.
@@ -67,9 +43,6 @@ extension View {
     /// Entrada escalonada.
     func appear(_ delay: Double) -> some View { modifier(Appear(delay: delay)) }
 
-    /// Se inclina y brilla según cómo sostienes el teléfono.
-    func tilt() -> some View { modifier(Tilt()) }
-
     /// Desliza a la derecha para completar.
     func swipeToFinish(_ action: @escaping () -> Void) -> some View { modifier(SwipeToFinish(action: action)) }
 }
@@ -81,57 +54,10 @@ private struct Appear: ViewModifier {
     func body(content: Content) -> some View {
         content
             .opacity(shown ? 1 : 0)
-            .offset(y: shown ? 0 : 28)
+            .offset(y: shown ? 0 : 14)
             .onAppear {
-                withAnimation(.spring(duration: 0.65, bounce: 0.25).delay(delay)) { shown = true }
+                withAnimation(.spring(duration: 0.65, bounce: 0).delay(delay)) { shown = true }
             }
-    }
-}
-
-@MainActor @Observable
-private final class Motion {
-    private(set) var roll = 0.0
-    private(set) var pitch = 0.0
-    @ObservationIgnored private let manager = CMMotionManager()
-    @ObservationIgnored private var base: (roll: Double, pitch: Double)?
-
-    func start() {
-        guard manager.isDeviceMotionAvailable, !manager.isDeviceMotionActive else { return }
-        base = nil
-        manager.deviceMotionUpdateInterval = 1.0 / 30
-        manager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
-            guard let attitude = motion?.attitude else { return }
-            let roll = attitude.roll
-            let pitch = attitude.pitch
-            MainActor.assumeIsolated { self?.update(roll: roll, pitch: pitch) }
-        }
-    }
-
-    func stop() { manager.stopDeviceMotionUpdates() }
-
-    private func update(roll newRoll: Double, pitch newPitch: Double) {
-        // Relativo a como lo tenías al abrir la pantalla.
-        let origin = base ?? (newRoll, newPitch)
-        base = origin
-        roll = max(-0.5, min(0.5, newRoll - origin.roll))
-        pitch = max(-0.5, min(0.5, newPitch - origin.pitch))
-    }
-}
-
-private struct Tilt: ViewModifier {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var motion = Motion()
-
-    func body(content: Content) -> some View {
-        let shine = LinearGradient(colors: [.clear, .white.opacity(0.13), .clear],
-                                   startPoint: UnitPoint(x: motion.roll * 2 - 0.1, y: 0),
-                                   endPoint: UnitPoint(x: motion.roll * 2 + 0.9, y: 1))
-        content
-            .overlay { shine.clipShape(.rect(cornerRadius: 26)).allowsHitTesting(false) }
-            .rotation3DEffect(.degrees(motion.roll * 11), axis: (x: 0, y: 1, z: 0), perspective: 0.4)
-            .rotation3DEffect(.degrees(motion.pitch * -11), axis: (x: 1, y: 0, z: 0), perspective: 0.4)
-            .onAppear { if !reduceMotion { motion.start() } }
-            .onDisappear { motion.stop() }
     }
 }
 
@@ -213,8 +139,7 @@ struct SectionTitle: View {
     let text: String
     var body: some View {
         Text(text)
-            .font(.title3.bold())
-            .fontWidth(.expanded)
+            .font(.title3.weight(.semibold))
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 10)
     }
@@ -230,14 +155,11 @@ struct Ring<Center: View>: View {
     var body: some View {
         let amount = drawn ? max(0.001, min(1, progress)) : 0.001
         ZStack {
-            Circle().stroke(color.opacity(0.18), lineWidth: size / 9)
+            Circle().stroke(color.opacity(0.18), lineWidth: size / 14)
             Circle()
                 .trim(from: 0, to: amount)
-                .stroke(AngularGradient(colors: [color.opacity(0.55), color], center: .center,
-                                        startAngle: .degrees(0), endAngle: .degrees(360 * amount)),
-                        style: StrokeStyle(lineWidth: size / 9, lineCap: .round))
+                .stroke(color, style: StrokeStyle(lineWidth: size / 14, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-                .shadow(color: color.opacity(0.65), radius: size / 14)
             center
         }
         .frame(width: size, height: size)
@@ -257,8 +179,7 @@ struct Pill: View {
             .font(.caption2.weight(.semibold))
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
-            .background(color.opacity(0.22), in: Capsule())
-            .overlay { Capsule().stroke(color.opacity(0.35), lineWidth: 0.5) }
+            .background(color.opacity(0.16), in: Capsule())
             .foregroundStyle(color)
     }
 }

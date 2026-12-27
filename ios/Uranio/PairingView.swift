@@ -83,7 +83,7 @@ struct PCView: View {
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
         }
-        .auroraList()
+        .backdropList()
         .navigationTitle("Tu PC")
         .toolbar { Button("Listo") { dismiss() } }
         .sheet(isPresented: $scanning) {

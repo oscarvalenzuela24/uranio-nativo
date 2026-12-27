@@ -3,6 +3,8 @@ import SwiftUI
 
 /// Color estable por materia, igual en la app, los widgets y la PC.
 enum Theme {
+    static let ink = Color(red: 0.067, green: 0.075, blue: 0.094)
+
     static let palette: [Color] = [
         Color(red: 0.04, green: 0.52, blue: 1.00), Color(red: 0.75, green: 0.35, blue: 0.95),
         Color(red: 1.00, green: 0.22, blue: 0.37), Color(red: 1.00, green: 0.62, blue: 0.04),
@@ -64,11 +66,21 @@ struct DueItem: Codable, Hashable, Identifiable {
     var due: Date?
 }
 
+struct EventBrief: Codable, Hashable {
+    var title: String
+    var start: Date
+    var end: Date
+    var allDay: Bool
+    /// Nombre del que sale el color.
+    var tag: String
+}
+
 /// Lo que ven los widgets. La app lo escribe en el grupo compartido.
 struct Snapshot: Codable {
     var blocks: [ClassBlock] = []
     var exams: [Exam] = []
     var tasks: [DueItem] = []
+    var events: [EventBrief]?
 
     static let group = "group.com.uranio.uranio"
 

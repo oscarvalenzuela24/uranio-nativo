@@ -39,7 +39,7 @@ struct TasksView: View {
                 if hasWeek { progress.plain() }
                 chips.plain()
                 if let message = store.message {
-                    Text(message).foregroundStyle(.red).card(.red).plain()
+                    Text(message).foregroundStyle(.red).card().plain()
                 }
                 if !store.signedIn {
                     Button("Conectar Google Classroom", systemImage: "person.crop.circle.badge.plus") {
@@ -63,7 +63,7 @@ struct TasksView: View {
                 }
             }
             .listStyle(.plain)
-            .auroraList()
+            .backdropList()
             .overlay { Confetti(burst: burst) }
             .navigationTitle("Tareas")
             .searchable(text: $search, prompt: "Buscar")
@@ -121,16 +121,16 @@ struct TasksView: View {
         let ratio = week.isEmpty ? 0 : Double(done) / Double(week.count)
         return HStack(spacing: 18) {
             Ring(progress: ratio, color: .green, size: 86) {
-                Text("\(Int(ratio * 100))%").font(.system(.headline, design: .rounded, weight: .heavy))
+                Text("\(Int(ratio * 100))%").font(.system(.headline, weight: .semibold))
                     .contentTransition(.numericText())
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text("Esta semana").font(.title3.weight(.heavy)).fontWidth(.expanded)
+                Text("Esta semana").font(.title3.weight(.semibold))
                 Text("\(done) de \(week.count) entregadas").font(.subheadline).foregroundStyle(.secondary)
                 Text("Desliza una tarea a la derecha para completarla").font(.caption2).foregroundStyle(.secondary)
             }
         }
-        .card(.green, touch: true)
+        .card()
     }
 
     private var hasWeek: Bool {
@@ -183,7 +183,7 @@ struct TasksView: View {
                 }
             }
         }
-        .card(color, touch: true)
+        .card()
         .scrollPop()
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button(task.done ? "Reabrir" : "Hecha", systemImage: task.done ? "arrow.uturn.left" : "checkmark") { finish(task) }

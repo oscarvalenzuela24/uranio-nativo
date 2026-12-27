@@ -4,6 +4,8 @@ import SwiftUI
 
 @MainActor @Observable
 final class AgendaStore {
+    static let shared = AgendaStore()
+
     private(set) var events: [EventItem] = []
     private(set) var reminders: [ReminderItem] = []
 
@@ -91,7 +93,7 @@ struct AgendaView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                Aurora()
+                Backdrop()
                 ScrollView {
                     VStack(spacing: 12) {
                         if !agenda.canReadEvents || !agenda.canReadReminders {
@@ -151,11 +153,9 @@ struct AgendaView: View {
 
     private var chips: some View {
         ScrollView(.horizontal) {
-            GlassEffectContainer {
-                HStack {
-                    chip("Todos", nil)
-                    ForEach(calendars, id: \.self) { name in chip(name, name) }
-                }
+            HStack {
+                chip("Todos", nil)
+                ForEach(calendars, id: \.self) { name in chip(name, name) }
             }
         }
         .scrollIndicators(.hidden)
@@ -164,7 +164,6 @@ struct AgendaView: View {
 
     private func chip(_ label: String, _ value: String?) -> some View {
         let selected = calendar == value
-        let glass = selected ? Glass.regular.tint(.blue.opacity(0.7)) : Glass.regular
         return Button {
             withAnimation(.bouncy) { calendar = value }
         } label: {
@@ -175,7 +174,7 @@ struct AgendaView: View {
                 .contentShape(.capsule)
         }
         .buttonStyle(.plain)
-        .glassEffect(glass.interactive(), in: .capsule)
+        .background(.white.opacity(selected ? 0.16 : 0.055), in: .capsule)
     }
 
     private func reminders(_ items: [ReminderItem], _ tint: Color?) -> some View {
@@ -203,7 +202,7 @@ struct AgendaView: View {
                 }
             }
         }
-        .card(tint)
+        .card()
     }
 
     /// Todos los días en una tarjeta: la fecha a la izquierda y sus eventos al lado.
@@ -222,7 +221,7 @@ struct AgendaView: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(title(day.id)).font(.caption.weight(.semibold))
                     .foregroundStyle(Calendar.current.isDateInToday(day.id) ? Color.cyan : Color.secondary)
-                Text(day.id.formatted(.dateTime.day())).font(.system(.title2, design: .rounded, weight: .heavy))
+                Text(day.id.formatted(.dateTime.day())).font(.system(.title2, weight: .semibold))
                 Text(day.id.formatted(.dateTime.month(.abbreviated))).font(.caption2).foregroundStyle(.secondary)
             }
             .frame(width: 58, alignment: .leading)
@@ -245,7 +244,7 @@ struct AgendaView: View {
             time = "\(from) – \(to)"
         }
         return HStack(spacing: 12) {
-            Capsule().fill(event.color.gradient).frame(width: 4)
+            Capsule().fill(event).frame(width: 4)
             VStack(alignment: .leading, spacing: 4) {
                 Text(event.title).font(.subheadline.weight(.semibold)).lineLimit(open ? nil : 1)
                 Text(time).font(.caption).foregroundStyle(.secondary)
