@@ -68,7 +68,7 @@ void main() {
     vec2 p = vec2(gl_FragCoord.x, u_size.y - gl_FragCoord.y);
     float d = shape(p);
     float inside = smoothstep(0.8, -0.8, d);
-    float shadow = 0.34 * exp(-max(d, 0.0) / (13.0 * u_scale)) * (1.0 - inside);
+    float shadow = 0.24 * exp(-max(d, 0.0) / (13.0 * u_scale)) * (1.0 - inside);
 
     vec2 e = vec2(1.0, 0.0);
     vec2 n = normalize(vec2(shape(p + e.xy) - shape(p - e.xy), shape(p + e.yx) - shape(p - e.yx)) + 1e-5);
@@ -90,7 +90,7 @@ void main() {
         exp(-pow((d + 1.0 * u_scale - 1.1 * u_scale) / width, 2.0)));
 
     float height = clamp((p.y - u_rect.y) / max(u_rect.w, 1.0), 0.0, 1.0);
-    vec3 tint = mix(vec3(0.16, 0.17, 0.25), vec3(0.06, 0.07, 0.12), height);
+    vec3 tint = mix(vec3(0.56, 0.61, 0.78), vec3(0.34, 0.38, 0.55), height);
     float density = u_density;
     if (u_accent > 0.5) {
         tint = mix(vec3(0.36, 0.62, 1.0), vec3(0.34, 0.30, 0.92), height);

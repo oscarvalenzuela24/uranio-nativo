@@ -159,7 +159,7 @@ pub fn workload(stage: &Stage, days: Vec<Day>) -> gtk4::DrawingArea {
                 let _ = cr.fill();
             }
             if i % 2 == 0 {
-                centered(cr, &day.short, x(i), height - 4.0, 10.5, false, 0.55);
+                centered(cr, &day.short, x(i).clamp(20.0, width - 20.0), height - 4.0, 10.5, false, 0.55);
             }
         }
         let Some(index) = hover.get().filter(|&i| i < days.len()) else { return };

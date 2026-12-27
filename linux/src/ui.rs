@@ -29,7 +29,7 @@ const INTRO: f64 = 0.55; // segundos que tarda en entrar una página
 const CSS: &str = "
 window { background: transparent; color: #f4f5fb; font-family: 'SF Pro Text', Inter, Cantarell, sans-serif; font-size: 13px; }
 label { color: #f4f5fb; text-shadow: 0 1px 2px rgba(0,0,0,.35); }
-label.muted { color: rgba(236,238,250,.64); font-size: 12px; }
+label.muted { color: rgba(244,245,252,.80); font-size: 12px; }
 label.over { font-size: 11px; font-weight: 800; letter-spacing: 1.4px; }
 label.title { font-size: 26px; font-weight: 800; letter-spacing: -.4px; }
 label.hero { font-size: 32px; font-weight: 800; letter-spacing: -.8px; }
@@ -150,7 +150,7 @@ impl Shell {
     }
 
     fn density(&self) -> f32 {
-        self.settings.borrow().get("opacidad").and_then(Value::as_f64).unwrap_or(0.50) as f32
+        self.settings.borrow().get("opacidad").and_then(Value::as_f64).unwrap_or(0.28) as f32
     }
 
     /// Junta los paneles que hay ahora mismo en pantalla.
