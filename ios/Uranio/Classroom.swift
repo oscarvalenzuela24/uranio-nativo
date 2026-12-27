@@ -36,18 +36,22 @@ struct Classroom {
             let delivered = Set(submissions.flatMap { $0.studentSubmissions ?? [] }
                 .filter { $0.state == "TURNED_IN" || $0.state == "RETURNED" }
                 .compactMap(\.courseWorkId))
-            result += works.map { work in
-                TaskItem(id: work.id,
-                         title: work.title ?? "Sin título",
-                         details: work.description ?? "",
-                         course: course.name ?? "",
-                         due: Self.deadline(work),
-                         done: delivered.contains(work.id),
-                         link: work.alternateLink.flatMap { URL(string: $0) },
-                         updated: work.updateTime ?? "")
+            for work in works {
+                result.append(Self.item(work, course: course, delivered: delivered.contains(work.id)))
             }
         }
         return Self.recent(result)
+    }
+
+    private static func item(_ work: Work, course: Course, delivered: Bool) -> TaskItem {
+        var item = TaskItem(id: work.id, title: work.title ?? "Sin título")
+        item.details = work.description ?? ""
+        item.course = course.name ?? ""
+        item.due = deadline(work)
+        item.done = delivered
+        item.link = work.alternateLink.flatMap { URL(string: $0) }
+        item.updated = work.updateTime ?? ""
+        return item
     }
 
     private func pages(_ path: String, _ query: [String: String]) async throws -> [Page] {
@@ -55,9 +59,10 @@ struct Classroom {
         var next: String?
         repeat {
             var components = URLComponents(string: "https://classroom.googleapis.com/v1/\(path)")!
-            components.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
-                + [URLQueryItem(name: "pageSize", value: "100")]
-                + (next.map { [URLQueryItem(name: "pageToken", value: $0)] } ?? [])
+            var items: [URLQueryItem] = query.map { URLQueryItem(name: $0.key, value: $0.value) }
+            items.append(URLQueryItem(name: "pageSize", value: "100"))
+            if let next { items.append(URLQueryItem(name: "pageToken", value: next)) }
+            components.queryItems = items
             var request = URLRequest(url: components.url!, timeoutInterval: 20)
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             let (data, response) = try await URLSession.shared.data(for: request)
