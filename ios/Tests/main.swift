@@ -25,6 +25,25 @@ check(blocks[2].isBreak && blocks[2].start == "9:30", "receso: \(blocks[2])")
 check(blocks[3].subject == "Laboratorio de Ciencias", "nombre: \(blocks[3])")
 check(blocks[4].day == 3 && blocks[4].subject == "Mate 2 - Álgebra", "miércoles: \(blocks[4])")
 
+// Grupos de tareas.
+let noon = Date(timeIntervalSince1970: 1_900_000_000)
+func group(_ days: Double) -> Urgency {
+    TaskItem(id: "x", title: "x", due: noon.addingTimeInterval(days * 86400)).urgency(at: noon)
+}
+check(group(-8) == .stale && group(-1) == .now && group(1) == .now, "urgencia cercana")
+check(group(5) == .week && group(9) == .later, "urgencia lejana")
+check(TaskItem(id: "x", title: "x").urgency(at: noon) == .undated, "sin fecha")
+
+// Un entreno movido cuenta una vez; dos citas iguales a distinta hora, dos.
+let midnight = Calendar.current.startOfDay(for: noon)
+func event(_ calendar: String, _ hour: Double) -> EventItem {
+    let start = midnight.addingTimeInterval(hour * 3600)
+    return EventItem(id: "\(calendar)\(hour)", title: "A", start: start, end: start.addingTimeInterval(3600),
+                     allDay: false, calendar: calendar)
+}
+let kept = [event("Peta", 12), event("Peta", 13), event("Casa", 14), event("Casa", 16)].withoutRepeats()
+check(kept.map(\.id) == ["Peta13.0", "Casa14.0", "Casa16.0"], "repetidos: \(kept.map(\.id))")
+
 // Importación de la base anterior.
 guard let legacy = Legacy.read(database: URL(fileURLWithPath: CommandLine.arguments[1])) else {
     print("FALLA: no se abrió la base")

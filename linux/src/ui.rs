@@ -16,13 +16,12 @@ use crate::glass::{Glass, Pane};
 use crate::pages::{self, column, date_name, label, row_box, tag, Context, PALETTE};
 use crate::store::Store;
 
-const PAGES: [(&str, &str); 6] = [
+const PAGES: [(&str, &str); 5] = [
     ("Inicio", "go-home-symbolic"),
     ("Tareas", "object-select-symbolic"),
     ("Escuela", "x-office-calendar-symbolic"),
     ("Agenda", "alarm-symbolic"),
-    ("Archivos", "folder-symbolic"),
-    ("Vincular", "phone-symbolic"),
+    ("Compartir", "folder-symbolic"),
 ];
 const INTRO: f64 = 0.55; // segundos que tarda en entrar una página
 
@@ -48,7 +47,21 @@ label.avatar { background: rgba(255,255,255,.09); border: 1px solid rgba(255,255
 .dock { padding: 6px; }
 .page { padding: 4px 18px 18px 18px; }
 .card { padding: 18px 20px; }
+.card.slim { padding: 10px 12px; }
 .item { padding: 5px 2px; }
+label.dot { font-size: 9px; }
+label.over-soft { font-size: 11px; font-weight: 700; color: rgba(244,245,252,.62); }
+label.faint { color: rgba(244,245,252,.38); font-size: 12px; }
+label.entry { font-size: 12px; font-weight: 700; }
+label.daynum { font-size: 22px; font-weight: 800; }
+button.sensor { padding: 7px 12px; border-radius: 16px; }
+button.day { padding: 9px 10px; border-radius: 16px; background: rgba(255,255,255,.04); }
+button.day.today { background: rgba(111,180,255,.16); }
+button.day:hover, button.sensor:hover { background: rgba(255,255,255,.12); }
+.agenda-day { padding: 10px 0; border-top: 1px solid rgba(255,255,255,.08); }
+label selection { background: rgba(111,180,255,.35); color: #fff; }
+expander title { font-weight: 700; }
+expander > box { margin-top: 12px; }
 .block { border-radius: 14px; padding: 9px 11px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.09); border-left: 3px solid #6b7089; }
 .block.live { background: rgba(255,255,255,.22); border-color: rgba(255,255,255,.55); }
 .drop { border: 2px dashed rgba(255,255,255,.22); border-radius: 26px; margin: 2px; }
@@ -277,8 +290,7 @@ impl Shell {
             1 => pages::tasks(&context, &state),
             2 => pages::school(&context, &state),
             3 => pages::agenda(&context, &state),
-            4 => pages::files(&context, &state),
-            _ => pages::pair(&context, &state),
+            _ => pages::files(&context, &state),
         };
         content.add_css_class("page");
         if entering {
@@ -298,7 +310,7 @@ impl Shell {
         let synced = state.get("syncedAt").and_then(Value::as_i64)
             .and_then(|t| DateTime::from_timestamp(t, 0))
             .map(|t| t.with_timezone(&Local).format("● iPhone %d/%m %H:%M").to_string());
-        self.status.set_label(synced.as_deref().unwrap_or("○ Sin iPhone"));
+        self.status.set_label(synced.as_deref().unwrap_or("○ Vincular iPhone"));
         if entering {
             self.started.set(0);
             self.animate();
@@ -356,15 +368,21 @@ fn header(shell: &Rc<Shell>) -> gtk4::Widget {
     adjust.append(&scale);
     let popover = gtk4::Popover::builder().child(&adjust).build();
     let menu = gtk4::MenuButton::builder().icon_name("preferences-system-symbolic").popover(&popover).build();
+    // El QR se crea al abrir el menú: la dirección de la PC puede haber cambiado.
+    let link = gtk4::MenuButton::builder().child(&shell.status).tooltip_text("Vincular el iPhone").build();
+    let store = shell.store.clone();
+    link.set_create_popup_func(move |link| {
+        link.set_popover(Some(&gtk4::Popover::builder().child(&pages::pair(&store)).build()));
+    });
     let close = gtk4::Button::from_icon_name("window-close-symbolic");
     let window = shell.window.clone();
     close.connect_clicked(move |_| window.close());
-    let right = bar(&[shell.status.upcast_ref(), shell.clock.upcast_ref(), menu.upcast_ref(), close.upcast_ref()]);
+    let right = bar(&[link.upcast_ref(), shell.clock.upcast_ref(), menu.upcast_ref(), close.upcast_ref()]);
 
     let line = row_box(16);
     line.set_margin_start(18);
     line.set_margin_end(18);
-    line.set_margin_top(16);
+    line.set_margin_top(28); // deja libre el notch
     line.set_margin_bottom(12);
     left.set_hexpand(true);
     left.set_halign(gtk4::Align::Start);

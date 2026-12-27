@@ -6,6 +6,7 @@ struct SchoolView: View {
     @Environment(TaskStore.self) private var tasks
     @State private var confirming = false
     @State private var importing = false
+    @State private var pasting = false
     @State private var message = ""
     @Namespace private var zoom
 
@@ -17,7 +18,11 @@ struct SchoolView: View {
                 Aurora()
                 ScrollView {
                     VStack(spacing: 14) {
-                        NowCard().tilt().appear(0)
+                        if school.data.blocks.isEmpty {
+                            start.appear(0)
+                        } else {
+                            NowCard().tilt().appear(0)
+                        }
                         LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible())], spacing: 14) {
                             NavigationLink { ScheduleView().navigationTransition(.zoom(sourceID: "horario", in: zoom)) } label: {
                                 tile("Horario", "\(school.data.subjects.count) materias", "calendar.day.timeline.left", .blue)
@@ -38,17 +43,21 @@ struct SchoolView: View {
                         }
                         .buttonStyle(.plain)
 
-                        Button("Importar respaldo de la Uranio anterior", systemImage: "square.and.arrow.down") {
-                            confirming = true
-                        }
-                        .buttonStyle(.glass)
-                        .padding(.top, 10)
                         if !message.isEmpty { Text(message).font(.caption).foregroundStyle(.secondary) }
                     }
                     .padding(.horizontal)
                 }
             }
             .navigationTitle("Escuela")
+            .toolbar {
+                Menu("Opciones", systemImage: "ellipsis") {
+                    Button("Pegar horario", systemImage: "doc.on.clipboard") { pasting = true }
+                    Button("Importar respaldo de la Uranio anterior", systemImage: "square.and.arrow.down") {
+                        confirming = true
+                    }
+                }
+            }
+            .sheet(isPresented: $pasting) { PasteScheduleView() }
             .confirmationDialog("Sustituye el horario, las notas, las faltas y los exámenes de esta app.",
                                 isPresented: $confirming, titleVisibility: .visible) {
                 Button("Elegir archivo JSON") { importing = true }
@@ -57,6 +66,18 @@ struct SchoolView: View {
                 if case .success(let url) = result { restore(url) }
             }
         }
+    }
+
+    private var start: some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Carga tu horario").font(.headline)
+                Text("Pégalo como texto y salen tus clases, faltas y avisos.").font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            Button("Pegar") { pasting = true }.buttonStyle(.glassProminent)
+        }
+        .card(.blue)
     }
 
     private func tile(_ title: String, _ detail: String, _ symbol: String, _ color: Color) -> some View {

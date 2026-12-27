@@ -39,12 +39,15 @@ struct Aurora: View {
 }
 
 extension View {
-    /// Tarjeta de cristal líquido. Con `touch`, responde al dedo.
+    /// Tarjeta de cristal líquido: el color va en el borde. Con `touch`, responde al dedo.
     func card(_ tint: Color? = nil, touch: Bool = false) -> some View {
-        let base = tint.map { Glass.regular.tint($0.opacity(0.26)) } ?? Glass.regular
-        return padding(18)
+        let base = tint.map { Glass.regular.tint($0.opacity(0.06)) } ?? Glass.regular
+        let edge = LinearGradient(colors: [(tint ?? .clear).opacity(0.55), (tint ?? .clear).opacity(0.10)],
+                                  startPoint: .topLeading, endPoint: .bottomTrailing)
+        return padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .glassEffect(touch ? base.interactive() : base, in: .rect(cornerRadius: 28))
+            .glassEffect(touch ? base.interactive() : base, in: .rect(cornerRadius: 26))
+            .overlay { RoundedRectangle(cornerRadius: 26).strokeBorder(edge, lineWidth: 1).allowsHitTesting(false) }
     }
 
     /// Para listas y formularios sobre la aurora.
@@ -124,7 +127,7 @@ private struct Tilt: ViewModifier {
                                    startPoint: UnitPoint(x: motion.roll * 2 - 0.1, y: 0),
                                    endPoint: UnitPoint(x: motion.roll * 2 + 0.9, y: 1))
         content
-            .overlay { shine.clipShape(.rect(cornerRadius: 28)).allowsHitTesting(false) }
+            .overlay { shine.clipShape(.rect(cornerRadius: 26)).allowsHitTesting(false) }
             .rotation3DEffect(.degrees(motion.roll * 11), axis: (x: 0, y: 1, z: 0), perspective: 0.4)
             .rotation3DEffect(.degrees(motion.pitch * -11), axis: (x: 1, y: 0, z: 0), perspective: 0.4)
             .onAppear { if !reduceMotion { motion.start() } }
@@ -200,6 +203,10 @@ struct Confetti: View {
             }
         }
     }
+}
+
+extension EventItem {
+    var color: Color { isWorkout ? .green : Theme.color(calendar) }
 }
 
 struct SectionTitle: View {

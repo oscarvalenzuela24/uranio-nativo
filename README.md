@@ -13,7 +13,7 @@ linux/instalar.sh
 
 Compila, deja «Uranio» en el menú de aplicaciones y arranca el servidor (`uranio --servidor`) con tu sesión. Necesita `cargo` y `gtk4-devel`.
 
-Para vincular, escanea el QR de «Vincular iPhone». Lo recibido queda en `~/Uranio/`. Las clases, exámenes, entregas y eventos se escriben en `~/.calendars/uranio.ics`.
+Para vincular, toca el estado del iPhone en la cabecera y escanea el QR. Lo recibido queda en `~/Uranio/`. Las clases, exámenes, entregas y eventos se escriben en `~/.calendars/uranio.ics`.
 
 El dashboard solo se abre desde la propia PC. El iPhone se conecta por la red local **sin cifrar**: úsalo en una Wi-Fi de confianza.
 

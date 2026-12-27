@@ -20,7 +20,10 @@ struct UranioApp: App {
     }
 }
 
+enum AppTab: Hashable { case home, tasks, school, agenda, share }
+
 struct RootView: View {
+    @State private var tab = AppTab.home
     @Environment(TaskStore.self) private var tasks
     @Environment(AgendaStore.self) private var agenda
     @Environment(PCClient.self) private var pc
@@ -28,12 +31,12 @@ struct RootView: View {
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        TabView {
-            Tab("Inicio", systemImage: "sparkles") { HomeView() }
-            Tab("Tareas", systemImage: "checklist") { TasksView() }
-            Tab("Escuela", systemImage: "graduationcap") { SchoolView() }
-            Tab("Agenda", systemImage: "calendar") { AgendaView() }
-            Tab("Compartir", systemImage: "square.and.arrow.up.on.square") { ShareView() }
+        TabView(selection: $tab) {
+            Tab("Inicio", systemImage: "sparkles", value: AppTab.home) { HomeView { tab = $0 } }
+            Tab("Tareas", systemImage: "checklist", value: AppTab.tasks) { TasksView() }
+            Tab("Escuela", systemImage: "graduationcap", value: AppTab.school) { SchoolView() }
+            Tab("Agenda", systemImage: "calendar", value: AppTab.agenda) { AgendaView() }
+            Tab("Compartir", systemImage: "square.and.arrow.up.on.square", value: AppTab.share) { ShareView() }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
         .tabViewBottomAccessory { NowAccessory() }
@@ -75,8 +78,14 @@ struct RootView: View {
     }
 }
 
+/// Un solo sitio para mandar y recibir; vincular la PC queda en una hoja.
 struct ShareView: View {
-    @Namespace private var zoom
+    @Environment(PCClient.self) private var pc
+    @Environment(TaskStore.self) private var tasks
+    @Environment(AgendaStore.self) private var agenda
+    @Environment(SchoolStore.self) private var school
+    @State private var linking = false
+    @State private var refresh = 0
 
     var body: some View {
         NavigationStack {
@@ -84,41 +93,46 @@ struct ShareView: View {
                 Aurora()
                 ScrollView {
                     VStack(spacing: 14) {
-                        NavigationLink { PhotosView().navigationTransition(.zoom(sourceID: "fotos", in: zoom)) } label: {
-                            tile("Fotos", "Manda fotos y videos a tu PC", "photo.stack.fill", .pink)
-                                .matchedTransitionSource(id: "fotos", in: zoom)
-                                .appear(0)
-                        }
-                        NavigationLink { FilesView().navigationTransition(.zoom(sourceID: "archivos", in: zoom)) } label: {
-                            tile("Archivos", "Enviar y recibir", "folder.fill", .blue)
-                                .matchedTransitionSource(id: "archivos", in: zoom)
-                                .appear(0.08)
-                        }
-                        NavigationLink { PCView().navigationTransition(.zoom(sourceID: "pc", in: zoom)) } label: {
-                            tile("Tu PC", "Vincular con QR", "desktopcomputer", .cyan)
-                                .matchedTransitionSource(id: "pc", in: zoom)
-                                .appear(0.16)
+                        computer
+                        if pc.isPaired {
+                            SectionTitle(text: "Enviar a la PC")
+                            PhotosView()
+                            FilesView(refresh: refresh)
                         }
                     }
-                    .buttonStyle(.plain)
                     .padding(.horizontal)
+                    .padding(.bottom, 30)
                 }
+                .refreshable { refresh += 1 }
             }
             .navigationTitle("Compartir")
+            .sheet(isPresented: $linking) { NavigationStack { PCView() } }
         }
     }
 
-    private func tile(_ title: String, _ detail: String, _ symbol: String, _ color: Color) -> some View {
-        HStack(spacing: 18) {
-            Image(systemName: symbol).font(.system(size: 34)).foregroundStyle(color.gradient).frame(width: 48)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.title3.bold())
-                Text(detail).font(.caption).foregroundStyle(.secondary)
+    private var computer: some View {
+        HStack(spacing: 14) {
+            Image(systemName: pc.isPaired ? "desktopcomputer" : "qrcode.viewfinder").font(.title2).foregroundStyle(.cyan)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(pc.isPaired ? "Tu PC" : "Vincula tu PC").font(.headline)
+                Text(pc.isPaired ? (pc.status.isEmpty ? "Vinculada" : pc.status) : "Escanea el QR de Uranio en tu PC")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
-            Image(systemName: "chevron.right").foregroundStyle(.secondary)
+            if pc.isPaired {
+                Button("Sincronizar", systemImage: "arrow.triangle.2.circlepath") {
+                    Task { await pc.sync(tasks: tasks.tasks, agenda: agenda, school: school.data) }
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.glass)
+                Button("Vinculación", systemImage: "ellipsis") { linking = true }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.glass)
+            } else {
+                Button("Vincular") { linking = true }
+                    .buttonStyle(.glassProminent)
+            }
         }
-        .frame(minHeight: 110)
-        .card(color, touch: true)
+        .card(.cyan)
     }
 }

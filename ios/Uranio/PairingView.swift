@@ -33,6 +33,7 @@ struct Pairing: Equatable {
 }
 
 struct PCView: View {
+    @Environment(\.dismiss) private var dismiss
     @Environment(PCClient.self) private var pc
     @Environment(TaskStore.self) private var tasks
     @Environment(AgendaStore.self) private var agenda
@@ -84,6 +85,7 @@ struct PCView: View {
         }
         .auroraList()
         .navigationTitle("Tu PC")
+        .toolbar { Button("Listo") { dismiss() } }
         .sheet(isPresented: $scanning) {
             QRScanner { text in
                 scanning = false

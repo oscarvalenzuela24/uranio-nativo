@@ -30,7 +30,7 @@ final class AgendaStore {
                           allDay: event.isAllDay,
                           calendar: event.calendar?.title ?? "")
             }
-            .sorted { $0.start < $1.start }
+            .withoutRepeats()
         }
         if canReadReminders {
             reminders = await Self.pendingReminders(store)
@@ -72,6 +72,7 @@ private struct DaySection: Identifiable {
 
 struct AgendaView: View {
     @Environment(AgendaStore.self) private var agenda
+    @Environment(SchoolStore.self) private var school
     @State private var calendar: String?
     @State private var expanded: String?
     @State private var completed = 0
@@ -99,15 +100,16 @@ struct AgendaView: View {
                             }
                             .buttonStyle(.glassProminent)
                         }
-                        if !agenda.reminders.isEmpty {
+                        if !late.isEmpty {
+                            SectionTitle(text: "Atrasados")
+                            reminders(late, .red)
+                        }
+                        if late.count < agenda.reminders.count {
                             SectionTitle(text: "Recordatorios")
-                            reminders
+                            reminders(agenda.reminders.filter { !isLate($0) }, nil)
                         }
                         if calendars.count > 1 { chips }
-                        ForEach(days) { day in
-                            SectionTitle(text: title(day.id))
-                            card(day).scrollPop()
-                        }
+                        if !days.isEmpty { timeline }
                     }
                     .padding(.horizontal)
                 }
@@ -123,7 +125,28 @@ struct AgendaView: View {
     private func title(_ day: Date) -> String {
         if Calendar.current.isDateInToday(day) { return "Hoy" }
         if Calendar.current.isDateInTomorrow(day) { return "Mañana" }
-        return day.formatted(.dateTime.weekday(.wide).day().month(.wide)).capitalized
+        return day.formatted(.dateTime.weekday(.abbreviated)).capitalized
+    }
+
+    private var late: [ReminderItem] { agenda.reminders.filter { isLate($0) } }
+
+    /// Muchos recordatorios solo tienen día: los de hoy todavía no están atrasados.
+    private func isLate(_ reminder: ReminderItem) -> Bool {
+        reminder.due.map { $0 < Calendar.current.startOfDay(for: .now) } == true
+    }
+
+    /// Con qué se cruza un evento: otro evento o una clase.
+    private func clash(_ event: EventItem) -> String? {
+        guard !event.allDay else { return nil }
+        let other = agenda.events.first { item in
+            item.id != event.id && !item.allDay && item.start < event.end && event.start < item.end
+        }
+        if let other { return other.title }
+        guard school.data.exams(on: event.start).isEmpty else { return nil }
+        let slot = school.data.blocks.slots(on: event.start).first { slot in
+            !slot.block.isBreak && slot.start < event.end && event.start < slot.end
+        }
+        return slot?.block.subject
     }
 
     private var chips: some View {
@@ -155,9 +178,9 @@ struct AgendaView: View {
         .glassEffect(glass.interactive(), in: .capsule)
     }
 
-    private var reminders: some View {
+    private func reminders(_ items: [ReminderItem], _ tint: Color?) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(agenda.reminders) { reminder in
+            ForEach(items) { reminder in
                 HStack {
                     Button {
                         completed += 1
@@ -173,25 +196,48 @@ struct AgendaView: View {
                     .accessibilityLabel("Completar")
                     Text(reminder.title).font(.subheadline)
                     Spacer()
-                    if let due = reminder.due { DuePill(due: due) }
+                    if let due = reminder.due {
+                        Pill(text: Calendar.current.isDateInToday(due) ? "Hoy" : due.formatted(.dateTime.day().month(.abbreviated)),
+                             color: tint ?? .cyan)
+                    }
                 }
+            }
+        }
+        .card(tint)
+    }
+
+    /// Todos los días en una tarjeta: la fecha a la izquierda y sus eventos al lado.
+    private var timeline: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(days) { day in
+                if day.id != days.first?.id { Divider().opacity(0.4) }
+                line(day)
             }
         }
         .card()
     }
 
-    private func card(_ day: DaySection) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ForEach(day.events) { event in
-                row(event)
+    private func line(_ day: DaySection) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title(day.id)).font(.caption.weight(.semibold))
+                    .foregroundStyle(Calendar.current.isDateInToday(day.id) ? Color.cyan : Color.secondary)
+                Text(day.id.formatted(.dateTime.day())).font(.system(.title2, design: .rounded, weight: .heavy))
+                Text(day.id.formatted(.dateTime.month(.abbreviated))).font(.caption2).foregroundStyle(.secondary)
+            }
+            .frame(width: 58, alignment: .leading)
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(day.events) { event in
+                    row(event)
+                }
             }
         }
-        .card()
     }
 
     /// Al tocarlo se despliegan el calendario y cuánto falta.
     private func row(_ event: EventItem) -> some View {
         let open = expanded == event.id
+        let other = clash(event)
         var time = "Todo el día"
         if !event.allDay {
             let from = event.start.formatted(date: .omitted, time: .shortened)
@@ -199,19 +245,23 @@ struct AgendaView: View {
             time = "\(from) – \(to)"
         }
         return HStack(spacing: 12) {
-            Capsule().fill(Theme.color(event.calendar).gradient).frame(width: 4)
+            Capsule().fill(event.color.gradient).frame(width: 4)
             VStack(alignment: .leading, spacing: 4) {
                 Text(event.title).font(.subheadline.weight(.semibold)).lineLimit(open ? nil : 1)
                 Text(time).font(.caption).foregroundStyle(.secondary)
                 if open {
                     HStack {
-                        Pill(text: event.calendar, color: Theme.color(event.calendar))
+                        Pill(text: event.calendar, color: event.color)
                         Pill(text: event.start.formatted(.relative(presentation: .named)), color: .cyan)
                     }
                 }
             }
             Spacer(minLength: 0)
+            if let other {
+                Pill(text: open ? "Con \(other)" : "Se cruza", color: .orange)
+            }
         }
+        .opacity(event.end < .now ? 0.45 : 1)
         .fixedSize(horizontal: false, vertical: true)
         .contentShape(.rect)
         .onTapGesture {

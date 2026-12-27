@@ -10,25 +10,20 @@ struct PhotosView: View {
     @State private var busy = false
 
     var body: some View {
-        Form {
-            Section {
-                PhotosPicker(selection: $picked, maxSelectionCount: 50, matching: .images,
-                             preferredItemEncoding: .compatible) {
-                    Label("Elegir fotos y enviar", systemImage: "photo.badge.plus")
-                }
-                Button("Enviar fotos y videos nuevos", systemImage: "arrow.up.circle") {
-                    Task { await sendNew() }
-                }
-            } footer: {
-                Text("«Nuevos» revisa los 50 más recientes y manda los que aún no has enviado.")
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Fotos", systemImage: "photo.stack.fill").font(.headline)
+            HStack {
+                PhotosPicker("Elegir", selection: $picked, maxSelectionCount: 50, matching: .images,
+                             preferredItemEncoding: .compatible)
+                    .buttonStyle(.glassProminent)
+                Button("Mandar las nuevas") { Task { await sendNew() } }
+                    .buttonStyle(.glass)
             }
-            .disabled(busy || !pc.isPaired)
-
-            if !pc.isPaired { Text("Primero vincula tu PC en la pestaña PC.") }
-            if !status.isEmpty { Text(status).foregroundStyle(.secondary) }
+            .disabled(busy)
+            Text(status.isEmpty ? "«Nuevas» revisa tus 50 fotos y videos más recientes y manda lo que falta." : status)
+                .font(.caption).foregroundStyle(.secondary)
         }
-        .auroraList()
-        .navigationTitle("Fotos")
+        .card(.pink)
         .onChange(of: picked) { _, items in
             guard !items.isEmpty else { return }
             Task { await send(items) }

@@ -11,7 +11,9 @@ private enum TaskFilter: String, CaseIterable, Identifiable {
         switch self {
         case .pending: return !task.done
         case .today: return !task.done && task.due.map { Calendar.current.isDateInToday($0) } == true
-        case .week: return !task.done && task.due.map { $0 < Date.now.addingTimeInterval(7 * 86400) } == true
+        case .week:
+            let today = Calendar.current.startOfDay(for: .now)
+            return !task.done && task.due.map { $0 >= today && $0 < Date.now.addingTimeInterval(7 * 86400) } == true
         case .done: return task.done
         }
     }
@@ -23,6 +25,7 @@ struct TasksView: View {
     @State private var filter = TaskFilter.pending
     @State private var search = ""
     @State private var burst = 0
+    @State private var showStale = false
 
     private var visible: [TaskItem] {
         let found = store.tasks.filter { filter.includes($0) }
@@ -33,7 +36,7 @@ struct TasksView: View {
     var body: some View {
         NavigationStack {
             List {
-                progress.plain()
+                if hasWeek { progress.plain() }
                 chips.plain()
                 if let message = store.message {
                     Text(message).foregroundStyle(.red).card(.red).plain()
@@ -45,8 +48,14 @@ struct TasksView: View {
                     .buttonStyle(.glassProminent)
                     .plain()
                 }
-                ForEach(visible) { task in
-                    row(task).plain()
+                if filter == .pending {
+                    ForEach(Urgency.allCases, id: \.self) { group in
+                        section(group)
+                    }
+                } else {
+                    ForEach(visible) { task in
+                        row(task).plain()
+                    }
                 }
                 if visible.isEmpty {
                     ContentUnavailableView("Nada por aquí", systemImage: "checkmark.seal", description: Text("Disfruta el respiro."))
@@ -75,6 +84,34 @@ struct TasksView: View {
         }
     }
 
+    /// Un grupo de pendientes; lo de otro corte empieza plegado.
+    @ViewBuilder private func section(_ group: Urgency) -> some View {
+        let members = visible.filter { $0.urgency() == group }
+        let open = group != .stale || showStale || !search.isEmpty
+        if !members.isEmpty {
+            Button {
+                if group == .stale { withAnimation(.spring) { showStale.toggle() } }
+            } label: {
+                HStack {
+                    Text(group.rawValue).font(.headline)
+                    Text("\(members.count)").font(.subheadline).foregroundStyle(.secondary)
+                    Spacer()
+                    if group == .stale {
+                        Image(systemName: "chevron.right").rotationEffect(.degrees(open ? 90 : 0)).foregroundStyle(.secondary)
+                    }
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .plain()
+            if open {
+                ForEach(members) { task in
+                    row(task).plain()
+                }
+            }
+        }
+    }
+
     /// Cuánto llevas entregado de lo que tiene fecha cerca.
     private var progress: some View {
         let limit = Date.now.addingTimeInterval(7 * 86400)
@@ -96,25 +133,23 @@ struct TasksView: View {
         .card(.green, touch: true)
     }
 
+    private var hasWeek: Bool {
+        store.tasks.contains { task in task.due.map { abs($0.timeIntervalSinceNow) < 7 * 86400 } == true }
+    }
+
     private func finish(_ task: TaskItem) {
         if !task.done { burst += 1 }
         withAnimation(.spring) { store.toggle(task) }
     }
 
+    /// Segmentado para que quepan los cuatro sin recortarse.
     private var chips: some View {
-        ScrollView(.horizontal) {
-            HStack {
-                ForEach(TaskFilter.allCases) { item in
-                    Button(item.rawValue) { withAnimation(.spring) { filter = item } }
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .glassEffect(filter == item ? Glass.regular.tint(.blue) : Glass.regular, in: .capsule)
-                        .buttonStyle(.plain)
-                }
+        Picker("Filtro", selection: $filter.animation(.spring)) {
+            ForEach(TaskFilter.allCases) { item in
+                Text(item.rawValue).tag(item)
             }
         }
-        .scrollIndicators(.hidden)
+        .pickerStyle(.segmented)
     }
 
     private func row(_ task: TaskItem) -> some View {

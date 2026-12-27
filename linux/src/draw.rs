@@ -202,8 +202,11 @@ pub struct Slot {
 pub fn timeline(stage: &Stage, slots: Vec<Slot>, now: f64) -> gtk4::DrawingArea {
     let area = stage.area(200, 74);
     area.set_hexpand(true);
-    let first = slots.iter().fold(f64::MAX, |a, s| a.min(s.start));
-    let last = slots.iter().fold(0.0_f64, |a, s| a.max(s.end));
+    // Horas enteras, con la actual dentro y al menos ocho, para que un solo bloque no llene la línea.
+    let first = (slots.iter().fold(now, |a, s| a.min(s.start)) / 60.0).floor() * 60.0;
+    let last = (slots.iter().fold(now, |a, s| a.max(s.end)) / 60.0).ceil() * 60.0;
+    let last = last.max(first + 480.0).min(1440.0);
+    let first = first.min(last - 480.0);
     let span = (last - first).max(1.0);
     let slots = Rc::new(slots);
 
@@ -220,19 +223,26 @@ pub fn timeline(stage: &Stage, slots: Vec<Slot>, now: f64) -> gtk4::DrawingArea 
     area.set_draw_func(move |_, cr, width, _| {
         let width = f64::from(width);
         let x = |minute: f64| (minute - first) / span * width;
-        for slot in slots.iter() {
+        for (index, slot) in slots.iter().enumerate() {
+            // Lo que se cruza se reparte en dos carriles.
+            let crosses = |other: &Slot| other.start < slot.end && slot.start < other.end;
+            let before = slots[..index].iter().filter(|s| crosses(s)).count();
+            let (top, tall) = match (before, slots[index + 1..].iter().any(crosses)) {
+                (0, false) => (8.0, 44.0),
+                (n, _) => (8.0 + (n % 2) as f64 * 23.0, 21.0),
+            };
             let (left, wide) = (x(slot.start) + 2.0, (x(slot.end) - x(slot.start) - 4.0) * progress.get());
             if wide <= 0.0 {
                 continue;
             }
             let live = slot.start <= now && now < slot.end;
-            rounded(cr, left, 8.0, wide, 44.0, 12.0);
+            rounded(cr, left, top, wide, tall, 12.0);
             source(cr, slot.color, if live { 0.95 } else if slot.end <= now { 0.22 } else { 0.55 });
             let _ = cr.fill();
-            if wide > 54.0 {
-                let fit = (wide / 7.5) as usize;
+            if wide > 36.0 {
+                let fit = ((wide - 14.0) / 6.8) as usize;
                 let short: String = slot.name.chars().take(fit).collect();
-                write(cr, &short, left + 9.0, 34.0, 12.0, true, 0.96);
+                write(cr, &short, left + 8.0, top + tall / 2.0 + 4.0, 11.5, true, 0.96);
             }
         }
         write(cr, &clock(first), 0.0, 70.0, 10.5, false, 0.55);

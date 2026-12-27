@@ -221,6 +221,28 @@ pub fn flag(item: &Value, key: &str) -> bool {
     item.get(key).and_then(Value::as_bool).unwrap_or(false)
 }
 
+/// Calendario del iPhone donde Peta apunta los entrenos.
+pub const PETA: &str = "Peta";
+
+/// Eventos en orden y sin repetidos. Si Peta mueve una sesión ya empezada deja la hora
+/// vieja en el calendario: de cada sesión del día vale la última.
+pub fn events(state: &Value) -> Vec<(NaiveDateTime, NaiveDateTime, &Value)> {
+    let mut found: Vec<(NaiveDateTime, NaiveDateTime, &Value)> = list(state, "events")
+        .iter()
+        .filter_map(|e| Some((local_time(text(e, "start"))?, local_time(text(e, "end"))?, e)))
+        .collect();
+    found.sort_by_key(|e| (e.0, e.1));
+    let replaced = |index: usize| {
+        let (start, _, event) = found[index];
+        let peta = text(event, "calendar") == PETA;
+        found[index + 1..].iter().any(|(other, _, e)| {
+            text(e, "title") == text(event, "title") && text(e, "calendar") == text(event, "calendar")
+                && (*other == start || peta && other.date() == start.date())
+        })
+    };
+    (0..found.len()).filter(|&index| !replaced(index)).map(|index| found[index]).collect()
+}
+
 /// (inicio, fin, título) de los próximos 14 días: clases, exámenes, entregas y calendario.
 pub fn calendar_events(state: &Value, now: NaiveDateTime) -> Vec<(NaiveDateTime, NaiveDateTime, String)> {
     let horizon = now + Duration::days(14);
@@ -264,11 +286,8 @@ pub fn calendar_events(state: &Value, now: NaiveDateTime) -> Vec<(NaiveDateTime,
             add(due, due + Duration::minutes(15), format!("Entrega: {}", text(task, "title")));
         }
     }
-    for event in list(state, "events") {
-        if flag(event, "allDay") {
-            continue;
-        }
-        if let (Some(start), Some(end)) = (local_time(text(event, "start")), local_time(text(event, "end"))) {
+    for (start, end, event) in events(state) {
+        if !flag(event, "allDay") {
             add(start, end, text(event, "title").to_string());
         }
     }
@@ -309,6 +328,18 @@ mod tests {
         let titles: Vec<String> = calendar_events(&state, now).into_iter().map(|e| e.2).collect();
         // El martes de examen no hay B; el siguiente sí.
         assert_eq!(titles, ["A", "Entrega: D", "Examen: C", "A", "B"]);
+    }
+
+    #[test]
+    fn a_moved_workout_counts_once() {
+        let event = |calendar: &str, title: &str, hour: u32| json!({
+            "calendar": calendar, "title": title,
+            "start": format!("2030-03-04T{hour}:00:00"), "end": format!("2030-03-04T{}:00:00", hour + 1)
+        });
+        let state = json!({ "events": [event("Peta", "Peta: A", 12), event("Peta", "Peta: A", 13),
+                                       event("Casa", "Cita", 12), event("Casa", "Cita", 15), event("Casa", "Cita", 15)] });
+        let hours: Vec<String> = events(&state).iter().map(|e| e.0.format("%H").to_string()).collect();
+        assert_eq!(hours, ["12", "13", "15"]);
     }
 
     #[test]

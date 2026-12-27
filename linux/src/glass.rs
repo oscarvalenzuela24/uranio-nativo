@@ -85,9 +85,9 @@ void main() {
     // Canto: una línea de luz separada en rojo, verde y azul, como una lente.
     float width = 1.3 * u_scale;
     vec3 line = vec3(
-        exp(-pow((d + 1.0 * u_scale + 1.1 * u_scale) / width, 2.0)),
+        exp(-pow((d + 1.0 * u_scale + 0.6 * u_scale) / width, 2.0)),
         exp(-pow((d + 1.0 * u_scale) / width, 2.0)),
-        exp(-pow((d + 1.0 * u_scale - 1.1 * u_scale) / width, 2.0)));
+        exp(-pow((d + 1.0 * u_scale - 0.6 * u_scale) / width, 2.0)));
 
     float height = clamp((p.y - u_rect.y) / max(u_rect.w, 1.0), 0.0, 1.0);
     vec3 tint = mix(vec3(0.56, 0.61, 0.78), vec3(0.34, 0.38, 0.55), height);
@@ -105,7 +105,7 @@ void main() {
     rgb = rgb * (1.0 - add) + vec3(add);
     a = a * (1.0 - add) + add;
 
-    vec3 rim = line * (0.16 + 0.78 * spec + 0.30 * glow);
+    vec3 rim = line * (0.12 + (u_accent > 0.5 ? 0.78 : 0.42) * spec + 0.28 * glow);
     rgb = rgb * (1.0 - rim) + rim;
     a = max(a, max(rim.r, max(rim.g, rim.b)));
     rgb += (noise(p) - 0.5) * 0.018 * a;
