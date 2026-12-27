@@ -14,7 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: cd linux && python3 -m unittest
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libgtk-4-dev
+      - run: cd linux && cargo test --locked --quiet
 
   ios:
     runs-on: macos-26

@@ -1,0 +1,13 @@
+[package]
+name = "uranio"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
+gtk4 = { version = "0.11.5", features = ["v4_12"] }
+hmac = "0.12"
+qrcode = { version = "0.15.0", default-features = false }
+serde_json = "1.0.157"
+sha2 = "0.10"
+tiny_http = "0.12.0"

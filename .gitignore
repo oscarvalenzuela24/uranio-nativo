@@ -4,3 +4,4 @@ ios/*.xcodeproj
 ios/Uranio/Info.plist
 ios/UranioWidgets/Info.plist
 ios/build/
+linux/target/
