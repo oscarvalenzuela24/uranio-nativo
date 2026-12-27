@@ -26,16 +26,25 @@ struct Classroom {
     }
 
     func tasks() async throws -> [TaskItem] {
-        let courses = try await pages("courses", ["courseStates": "ACTIVE"]).flatMap { $0.courses ?? [] }
+        var courses: [Course] = []
+        for page in try await pages("courses", ["courseStates": "ACTIVE"]) { courses += page.courses ?? [] }
         var result: [TaskItem] = []
         for course in courses {
-            let works = try await pages("courses/\(course.id)/courseWork", ["courseWorkStates": "PUBLISHED"])
-                .flatMap { $0.courseWork ?? [] }
+            var works: [Work] = []
+            for page in try await pages("courses/\(course.id)/courseWork", ["courseWorkStates": "PUBLISHED"]) {
+                works += page.courseWork ?? []
+            }
             // Una sola petición con todas tus entregas del curso.
             let submissions = (try? await pages("courses/\(course.id)/courseWork/-/studentSubmissions", ["userId": "me"])) ?? []
-            let delivered = Set(submissions.flatMap { $0.studentSubmissions ?? [] }
-                .filter { $0.state == "TURNED_IN" || $0.state == "RETURNED" }
-                .compactMap(\.courseWorkId))
+            var delivered = Set<String>()
+            for page in submissions {
+                for submission in page.studentSubmissions ?? [] {
+                    let state: String = submission.state ?? ""
+                    if let id = submission.courseWorkId, state == "TURNED_IN" || state == "RETURNED" {
+                        delivered.insert(id)
+                    }
+                }
+            }
             for work in works {
                 result.append(Self.item(work, course: course, delivered: delivered.contains(work.id)))
             }
