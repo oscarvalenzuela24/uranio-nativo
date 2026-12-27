@@ -27,6 +27,13 @@ jobs:
           sudo xcode-select -s "/Applications/$LATEST/Contents/Developer"
           xcodebuild -version
 
+      - name: Probar horario e importación
+        run: |
+          sqlite3 /tmp/anterior.db < ios/Tests/anterior.sql
+          cd ios
+          swiftc -o /tmp/pruebas Uranio/Models.swift Uranio/SchoolModels.swift Uranio/ScheduleParser.swift Uranio/Legacy.swift Tests/main.swift
+          /tmp/pruebas /tmp/anterior.db
+
       - name: XcodeGen
         run: brew install xcodegen
 

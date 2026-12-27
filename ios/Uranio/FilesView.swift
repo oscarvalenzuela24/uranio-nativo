@@ -10,43 +10,41 @@ struct FilesView: View {
     @State private var busy = false
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section("Hacia la PC") {
-                    Button("Elegir archivos", systemImage: "doc.badge.arrow.up") { importing = true }
-                        .disabled(busy || !pc.isPaired)
-                }
-                Section("Desde la PC") {
-                    if remote.isEmpty { Text("Nada por ahora").foregroundStyle(.secondary) }
-                    ForEach(remote) { file in
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text(file.name)
-                                Text(Int64(file.size).formatted(.byteCount(style: .file)))
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            if let url = downloaded[file.name] {
-                                ShareLink(item: url) { Image(systemName: "square.and.arrow.up") }
-                            } else {
-                                Button("Descargar", systemImage: "arrow.down.circle") {
-                                    Task { await download(file.name) }
-                                }
-                                .labelStyle(.iconOnly)
-                            }
-                        }
-                        .buttonStyle(.borderless)
-                    }
-                }
-                if !status.isEmpty { Text(status).foregroundStyle(.secondary) }
+        List {
+            Section("Hacia la PC") {
+                Button("Elegir archivos", systemImage: "doc.badge.arrow.up") { importing = true }
+                    .disabled(busy || !pc.isPaired)
             }
-            .navigationTitle("Archivos")
-            .refreshable { await reload() }
-            .task { await reload() }
-            .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-                if case .success(let urls) = result {
-                    Task { await send(urls) }
+            Section("Desde la PC") {
+                if remote.isEmpty { Text("Nada por ahora").foregroundStyle(.secondary) }
+                ForEach(remote) { file in
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(file.name)
+                            Text(Int64(file.size).formatted(.byteCount(style: .file)))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if let url = downloaded[file.name] {
+                            ShareLink(item: url) { Image(systemName: "square.and.arrow.up") }
+                        } else {
+                            Button("Descargar", systemImage: "arrow.down.circle") {
+                                Task { await download(file.name) }
+                            }
+                            .labelStyle(.iconOnly)
+                        }
+                    }
+                    .buttonStyle(.borderless)
                 }
+            }
+            if !status.isEmpty { Text(status).foregroundStyle(.secondary) }
+        }
+        .navigationTitle("Archivos")
+        .refreshable { await reload() }
+        .task { await reload() }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result {
+                Task { await send(urls) }
             }
         }
     }

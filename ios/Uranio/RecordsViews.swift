@@ -1,0 +1,276 @@
+import SwiftUI
+
+// MARK: - Calificaciones
+
+struct GradesView: View {
+    @Environment(SchoolStore.self) private var school
+    @State private var adding = false
+    @State private var name = ""
+
+    var body: some View {
+        List {
+            ForEach(school.data.grades) { course in
+                NavigationLink {
+                    CourseView(id: course.id)
+                } label: {
+                    HStack {
+                        Text(course.subject)
+                        Spacer()
+                        Text(course.average.map { String(format: "%.1f", $0) } ?? "—")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .onDelete { offsets in school.update { $0.grades.remove(atOffsets: offsets) } }
+        }
+        .navigationTitle("Calificaciones")
+        .toolbar { Button("Agregar materia", systemImage: "plus") { adding = true } }
+        .alert("Nueva materia", isPresented: $adding) {
+            TextField("Nombre", text: $name)
+            Button("Agregar") {
+                let subject = name.trimmingCharacters(in: .whitespaces)
+                if !subject.isEmpty { school.update { $0.grades.append(CourseGrade(subject: subject)) } }
+                name = ""
+            }
+            Button("Cancelar", role: .cancel) { name = "" }
+        }
+    }
+}
+
+private struct CourseView: View {
+    @Environment(SchoolStore.self) var school
+    let id: String
+    @State var editing: GradePart?
+
+    var body: some View {
+        if let course = school.data.grades.first(where: { $0.id == id }) {
+            List {
+                Section {
+                    Stepper("Meta: \(Int(course.goal))", value: goal(course), in: 0...100)
+                    Text(course.outlook)
+                    if let average = course.average {
+                        LabeledContent("Promedio actual", value: String(format: "%.1f", average))
+                    }
+                }
+                Section("Rubros (\(Int(course.defined)) %)") {
+                    ForEach(course.parts) { part in
+                        Button {
+                            editing = part
+                        } label: {
+                            HStack {
+                                Text("\(part.name) · \(Int(part.weight)) %")
+                                Spacer()
+                                Text(part.grade.map { String(format: "%.1f", $0) } ?? "Pendiente")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .foregroundStyle(.primary)
+                    }
+                    .onDelete { offsets in change { $0.parts.remove(atOffsets: offsets) } }
+                    Button("Agregar rubro", systemImage: "plus") {
+                        editing = GradePart(name: "", weight: max(0, min(20, 100 - course.defined)))
+                    }
+                    .disabled(course.defined >= 100)
+                }
+            }
+            .navigationTitle(course.subject)
+            .sheet(item: $editing) { part in
+                PartEditor(part: part, available: 100 - course.parts.filter { $0.id != part.id }.reduce(0) { $0 + $1.weight }) { saved in
+                    change { course in
+                        if let index = course.parts.firstIndex(where: { $0.id == saved.id }) {
+                            course.parts[index] = saved
+                        } else {
+                            course.parts.append(saved)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func change(_ edit: (inout CourseGrade) -> Void) {
+        school.update { data in
+            if let index = data.grades.firstIndex(where: { $0.id == id }) { edit(&data.grades[index]) }
+        }
+    }
+
+    private func goal(_ course: CourseGrade) -> Binding<Double> {
+        Binding(get: { course.goal }, set: { value in change { $0.goal = value } })
+    }
+}
+
+private struct PartEditor: View {
+    @Environment(\.dismiss) var dismiss
+    @State var part: GradePart
+    let available: Double
+    let save: (GradePart) -> Void
+
+    private var valid: Bool {
+        !part.name.trimmingCharacters(in: .whitespaces).isEmpty
+            && part.weight > 0 && part.weight <= available + 1e-9
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Nombre (Examen, Tareas…)", text: $part.name)
+                LabeledContent("Peso %") {
+                    TextField("Peso", value: $part.weight, format: .number)
+                        .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                }
+                Toggle("Ya tengo nota", isOn: Binding(get: { part.grade != nil },
+                                                      set: { part.grade = $0 ? 70 : nil }))
+                if part.grade != nil {
+                    LabeledContent("Nota") {
+                        TextField("Nota", value: Binding(get: { part.grade ?? 0 },
+                                                         set: { part.grade = min(100, max(0, $0)) }),
+                                  format: .number)
+                            .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                    }
+                }
+                if part.weight > available + 1e-9 {
+                    Text("Solo queda \(Int(available)) % libre.").foregroundStyle(.red)
+                }
+            }
+            .navigationTitle("Rubro")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Guardar") {
+                        save(part)
+                        dismiss()
+                    }
+                    .disabled(!valid)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Asistencia
+
+struct AbsencesView: View {
+    @Environment(SchoolStore.self) private var school
+    @State private var adding = false
+    @State private var name = ""
+
+    var body: some View {
+        List {
+            ForEach(school.data.absences) { absence in
+                VStack(alignment: .leading, spacing: 8) {
+                    Stepper(value: binding(absence, \.count), in: 0...999) {
+                        VStack(alignment: .leading) {
+                            Text(absence.subject)
+                            Text("\(absence.count) de \(absence.limit) faltas")
+                                .font(.caption).foregroundStyle(color(absence))
+                        }
+                    }
+                    ProgressView(value: min(1, absence.used)).tint(color(absence))
+                    Stepper("Límite: \(absence.limit)", value: binding(absence, \.limit), in: 1...200)
+                        .font(.caption)
+                }
+            }
+            .onDelete { offsets in school.update { $0.absences.remove(atOffsets: offsets) } }
+        }
+        .navigationTitle("Asistencia")
+        .toolbar { Button("Agregar materia", systemImage: "plus") { adding = true } }
+        .alert("Nueva materia", isPresented: $adding) {
+            TextField("Nombre", text: $name)
+            Button("Agregar") {
+                let subject = name.trimmingCharacters(in: .whitespaces)
+                if !subject.isEmpty { school.update { $0.absences.append(Absence(subject: subject)) } }
+                name = ""
+            }
+            Button("Cancelar", role: .cancel) { name = "" }
+        }
+    }
+
+    private func color(_ absence: Absence) -> Color {
+        if absence.used >= 0.8 { return .red }
+        if absence.used >= 0.5 { return .orange }
+        return .green
+    }
+
+    private func binding(_ absence: Absence, _ key: WritableKeyPath<Absence, Int>) -> Binding<Int> {
+        Binding(get: { absence[keyPath: key] }, set: { value in
+            school.update { data in
+                if let index = data.absences.firstIndex(where: { $0.id == absence.id }) {
+                    data.absences[index][keyPath: key] = value
+                }
+            }
+        })
+    }
+}
+
+// MARK: - Exámenes
+
+struct ExamsView: View {
+    @Environment(SchoolStore.self) private var school
+    @State private var adding = false
+
+    var body: some View {
+        @Bindable var school = school
+        List {
+            Toggle("Avisar la víspera a las 20:30", isOn: $school.examReminders)
+            ForEach(school.data.upcomingExams) { exam in
+                VStack(alignment: .leading) {
+                    Text(exam.subject)
+                    Text("\(exam.day?.formatted(.dateTime.weekday(.wide).day().month(.wide)) ?? exam.date) · \(exam.time)")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .swipeActions {
+                    Button("Borrar", role: .destructive) {
+                        school.update { $0.exams.removeAll { $0.id == exam.id } }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Exámenes")
+        .toolbar { Button("Agregar examen", systemImage: "plus") { adding = true } }
+        .sheet(isPresented: $adding) { AddExamView() }
+    }
+}
+
+private struct AddExamView: View {
+    @Environment(SchoolStore.self) private var school
+    @Environment(\.dismiss) private var dismiss
+    @State private var subject = ""
+    @State private var date = Date.now.addingTimeInterval(86400)
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Materia", text: $subject)
+                if !school.data.subjects.isEmpty {
+                    Menu("Elegir del horario") {
+                        ForEach(school.data.subjects, id: \.self) { name in
+                            Button(name) { subject = name }
+                        }
+                    }
+                }
+                DatePicker("Fecha y hora", selection: $date)
+            }
+            .navigationTitle("Nuevo examen")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Guardar") {
+                        add()
+                        dismiss()
+                    }
+                    .disabled(subject.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
+    }
+
+    private func add() {
+        let time = Calendar.current.dateComponents([.hour, .minute], from: date)
+        let exam = Exam(date: Exam.dayKey(date),
+                        time: String(format: "%02d:%02d", time.hour ?? 0, time.minute ?? 0),
+                        subject: subject.trimmingCharacters(in: .whitespaces))
+        school.update { $0.exams.append(exam) }
+    }
+}

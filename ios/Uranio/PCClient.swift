@@ -25,18 +25,35 @@ final class PCClient {
         let tasks: [TaskItem]
         let events: [EventItem]?
         let reminders: [ReminderItem]?
+        let schedule: [ClassBlock]
+        let exams: [Exam]
+        let grades: [GradeSummary]
+        let absences: [Absence]
     }
 
-    func sync(tasks: [TaskItem], agenda: AgendaStore) async {
+    private struct GradeSummary: Encodable {
+        let subject: String
+        let average: Double?
+        let outlook: String
+    }
+
+    func sync(tasks: [TaskItem], agenda: AgendaStore, school: SchoolData) async {
         guard isPaired else { return }
         status = "Sincronizando…"
         do {
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
             // Lo que no tiene permiso no se manda, para no borrar lo que ya está en la PC.
-            let body = try encoder.encode(Payload(tasks: tasks,
-                                                  events: agenda.canReadEvents ? agenda.events : nil,
-                                                  reminders: agenda.canReadReminders ? agenda.reminders : nil))
+            let grades = school.grades.filter { !$0.parts.isEmpty }
+                .map { GradeSummary(subject: $0.subject, average: $0.average, outlook: $0.outlook) }
+            let payload = Payload(tasks: tasks,
+                                  events: agenda.canReadEvents ? agenda.events : nil,
+                                  reminders: agenda.canReadReminders ? agenda.reminders : nil,
+                                  schedule: school.blocks,
+                                  exams: school.upcomingExams,
+                                  grades: grades,
+                                  absences: school.absences.filter { $0.count > 0 })
+            let body = try encoder.encode(payload)
             var request = try request("/api/sync")
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -109,6 +126,7 @@ struct PCView: View {
     @Environment(PCClient.self) private var pc
     @Environment(TaskStore.self) private var tasks
     @Environment(AgendaStore.self) private var agenda
+    @Environment(SchoolStore.self) private var school
 
     var body: some View {
         @Bindable var pc = pc
@@ -130,7 +148,7 @@ struct PCView: View {
                     Button("Sincronizar ahora", systemImage: "arrow.triangle.2.circlepath") {
                         Task {
                             await agenda.load(ask: true)
-                            await pc.sync(tasks: tasks.tasks, agenda: agenda)
+                            await pc.sync(tasks: tasks.tasks, agenda: agenda, school: school.data)
                         }
                     }
                     .disabled(!pc.isPaired)

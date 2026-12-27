@@ -10,29 +10,27 @@ struct PhotosView: View {
     @State private var busy = false
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    PhotosPicker(selection: $picked, maxSelectionCount: 50, matching: .images,
-                                 preferredItemEncoding: .compatible) {
-                        Label("Elegir fotos y enviar", systemImage: "photo.badge.plus")
-                    }
-                    Button("Enviar fotos y videos nuevos", systemImage: "arrow.up.circle") {
-                        Task { await sendNew() }
-                    }
-                } footer: {
-                    Text("«Nuevos» revisa los 50 más recientes y manda los que aún no has enviado.")
+        Form {
+            Section {
+                PhotosPicker(selection: $picked, maxSelectionCount: 50, matching: .images,
+                             preferredItemEncoding: .compatible) {
+                    Label("Elegir fotos y enviar", systemImage: "photo.badge.plus")
                 }
-                .disabled(busy || !pc.isPaired)
+                Button("Enviar fotos y videos nuevos", systemImage: "arrow.up.circle") {
+                    Task { await sendNew() }
+                }
+            } footer: {
+                Text("«Nuevos» revisa los 50 más recientes y manda los que aún no has enviado.")
+            }
+            .disabled(busy || !pc.isPaired)
 
-                if !pc.isPaired { Text("Primero vincula tu PC en la pestaña PC.") }
-                if !status.isEmpty { Text(status).foregroundStyle(.secondary) }
-            }
-            .navigationTitle("Fotos")
-            .onChange(of: picked) { _, items in
-                guard !items.isEmpty else { return }
-                Task { await send(items) }
-            }
+            if !pc.isPaired { Text("Primero vincula tu PC en la pestaña PC.") }
+            if !status.isEmpty { Text(status).foregroundStyle(.secondary) }
+        }
+        .navigationTitle("Fotos")
+        .onChange(of: picked) { _, items in
+            guard !items.isEmpty else { return }
+            Task { await send(items) }
         }
     }
 

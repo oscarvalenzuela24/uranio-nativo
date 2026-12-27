@@ -59,7 +59,7 @@ class Store:
         """Cada lista que llega sustituye a la anterior; las ausentes se conservan."""
         with self.lock:
             state = self.state()
-            for key in ("tasks", "events", "reminders"):
+            for key in ("tasks", "events", "reminders", "schedule", "exams", "grades", "absences"):
                 if isinstance(data.get(key), list):
                     state[key] = [x for x in data[key] if isinstance(x, dict)]
             state["syncedAt"] = int(time.time())

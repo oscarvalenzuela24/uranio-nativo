@@ -2,7 +2,7 @@
 
 App de iPhone (SwiftUI, sin librerías) y dashboard para Linux.
 
-- **iPhone:** tareas de Google Classroom y manuales con avisos, calendario y recordatorios, fotos, archivos en los dos sentidos.
+- **iPhone:** tareas de Google Classroom y manuales con avisos, horario, calificaciones, asistencia, exámenes, calendario y recordatorios, fotos, archivos en los dos sentidos.
 - **PC:** `linux/uranio_server.py` recibe los datos y sirve el dashboard. Solo necesita Python 3.
 
 ## PC

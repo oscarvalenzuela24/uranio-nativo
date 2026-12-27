@@ -60,6 +60,15 @@ final class TaskStore {
         }
     }
 
+    /// Tareas que vienen de la Uranio anterior.
+    func adopt(_ manual: [TaskItem], done: [String]) {
+        let known = Set(tasks.map(\.id))
+        tasks += manual.filter { !known.contains($0.id) }
+        marked.formUnion(done)
+        UserDefaults.standard.set(Array(marked), forKey: "tasks.done")
+        save()
+    }
+
     func add(title: String, course: String, due: Date?) {
         tasks.append(TaskItem(id: UUID().uuidString, title: title, course: course, due: due, manual: true))
         save()
@@ -88,31 +97,46 @@ final class TaskStore {
     }
 }
 
-/// Avisos locales: un día y dos horas antes de cada entrega.
+struct PendingAlert {
+    let id: String
+    let date: Date
+    let title: String
+    let body: String
+}
+
+/// Avisos locales. Cada grupo (tareas, exámenes) sustituye solo los suyos.
 enum Alerts {
     static func schedule(_ tasks: [TaskItem]) {
-        var alerts: [(date: Date, label: String, task: TaskItem)] = []
+        var alerts: [PendingAlert] = []
         for task in tasks where !task.done {
             guard let due = task.due else { continue }
             for (before, label) in [(86400.0, "Falta 1 día"), (7200.0, "Faltan 2 horas")] {
-                let date = due.addingTimeInterval(-before)
-                if date > Date.now.addingTimeInterval(5) { alerts.append((date, label, task)) }
+                alerts.append(PendingAlert(id: "task-\(task.id)-\(Int(before))", date: due.addingTimeInterval(-before),
+                                           title: label, body: task.title))
             }
         }
-        // iOS solo guarda 64 avisos pendientes: van los más próximos.
-        let next = Array(alerts.sorted { $0.date < $1.date }.prefix(60))
+        // iOS solo guarda 64 avisos pendientes: 50 de tareas y 12 de exámenes.
+        replace("task-", with: alerts, limit: 50)
+    }
+
+    static func replace(_ prefix: String, with alerts: [PendingAlert], limit: Int) {
+        let future = alerts.filter { $0.date > Date.now.addingTimeInterval(5) }
+        let next = Array(future.sorted { $0.date < $1.date }.prefix(limit))
         let center = UNUserNotificationCenter.current()
-        center.removeAllPendingNotificationRequests()
-        guard !next.isEmpty else { return }
-        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
-            guard granted else { return }
-            for alert in next {
-                let content = UNMutableNotificationContent()
-                content.title = alert.label
-                content.body = alert.task.title
-                content.sound = .default
-                let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, alert.date.timeIntervalSinceNow), repeats: false)
-                center.add(UNNotificationRequest(identifier: "\(alert.task.id)-\(alert.label)", content: content, trigger: trigger))
+        center.getPendingNotificationRequests { pending in
+            let old = pending.map(\.identifier).filter { $0.hasPrefix(prefix) }
+            center.removePendingNotificationRequests(withIdentifiers: old)
+            guard !next.isEmpty else { return }
+            center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+                guard granted else { return }
+                for alert in next {
+                    let content = UNMutableNotificationContent()
+                    content.title = alert.title
+                    content.body = alert.body
+                    content.sound = .default
+                    let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, alert.date.timeIntervalSinceNow), repeats: false)
+                    center.add(UNNotificationRequest(identifier: alert.id, content: content, trigger: trigger))
+                }
             }
         }
     }

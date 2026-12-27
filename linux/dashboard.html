@@ -32,6 +32,9 @@
 <header><h1>Uranio</h1><span id="synced">Conectando…</span></header>
 <main>
   <section><h2>Tareas <small id="tasks-n"></small></h2><ul id="tasks"></ul></section>
+  <section><h2>Hoy en la escuela</h2><ul id="today"></ul></section>
+  <section><h2>Exámenes</h2><ul id="exams"></ul></section>
+  <section><h2>Notas y faltas</h2><ul id="grades"></ul></section>
   <section><h2>Calendario</h2><div id="events"></div></section>
   <section><h2>Recordatorios</h2><ul id="reminders"></ul></section>
   <section><h2>Fotos <small id="fotos-n"></small></h2><div class="grid" id="fotos"></div></section>
@@ -98,6 +101,21 @@ function render(s) {
   if (!groups.size) $("events").append(el("p", "Sin eventos", "empty"));
 
   fill("reminders", s.reminders || [], r => row(r.title, [r.list, r.due && when(r.due)].filter(Boolean).join(" · ")), "Sin recordatorios");
+
+  const weekday = new Date().getDay();
+  const todayKey = new Date().toLocaleDateString("sv");
+  const todayExams = (s.exams || []).filter(x => x.date === todayKey);
+  const classes = (s.schedule || []).filter(b => b.day === weekday).sort((a, b) => a.order - b.order);
+  fill("today", todayExams.length
+      ? todayExams.map(x => ({ title: `Examen: ${x.subject}`, sub: x.time }))
+      : classes.map(b => ({ title: b.isBreak ? "Receso" : b.subject,
+          sub: [`${b.start} – ${b.end}`, b.room, b.teacher].filter(Boolean).join(" · ") })),
+    x => row(x.title, x.sub), "Sin clases hoy");
+  fill("exams", (s.exams || []).filter(x => x.date >= todayKey), x => row(x.subject, `${day(x.date + "T12:00")} · ${x.time}`), "Sin exámenes próximos");
+  fill("grades", [
+      ...(s.grades || []).map(g => ({ title: g.subject, sub: (g.average != null ? `Promedio ${g.average.toFixed(1)} · ` : "") + g.outlook })),
+      ...(s.absences || []).map(a => ({ title: a.subject, sub: `${a.count} de ${a.limit} faltas`, late: a.count >= a.limit * 0.8 })),
+    ], x => row(x.title, x.sub, null, x.late), "Sin datos todavía");
 
   $("fotos-n").textContent = s.fotos.length || "";
   $("fotos").replaceChildren(...s.fotos.slice(0, 60).map(f => {
