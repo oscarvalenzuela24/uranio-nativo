@@ -1,7 +1,6 @@
 //! Uranio en la PC. `uranio` abre la app; `uranio --servidor` solo recibe al iPhone.
 
 mod draw;
-mod glass;
 mod pages;
 mod server;
 mod store;
@@ -31,12 +30,6 @@ fn main() -> ExitCode {
         };
         server::run(server, store);
         return ExitCode::SUCCESS;
-    }
-
-    // El renderizador OpenGL de GTK comparte bien el lienzo con nuestro shader.
-    if std::env::var_os("GSK_RENDERER").is_none() {
-        // SAFETY: todavía no hay más hilos leyendo el entorno.
-        unsafe { std::env::set_var("GSK_RENDERER", "gl") };
     }
 
     // Si el servicio ya está corriendo, el puerto está ocupado y basta con la ventana.

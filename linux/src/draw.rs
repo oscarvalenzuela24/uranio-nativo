@@ -1,4 +1,4 @@
-//! Dibujos animados e interactivos: anillo, gráfica de carga y línea del día.
+//! Dibujos animados e interactivos: gráfica de carga y línea del día.
 
 use std::cell::{Cell, RefCell};
 use std::f64::consts::PI;
@@ -60,36 +60,6 @@ fn rounded(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
     cr.close_path();
 }
 
-/// Anillo con brillo que se llena al entrar.
-pub fn ring(stage: &Stage, size: i32, fraction: f64, color: &'static str, big: String, small: String) -> gtk4::DrawingArea {
-    let area = stage.area(size, size);
-    area.set_halign(gtk4::Align::Center);
-    area.set_valign(gtk4::Align::Center);
-    let progress = stage.progress.clone();
-    area.set_draw_func(move |_, cr, width, height| {
-        let (cx, cy) = (f64::from(width) / 2.0, f64::from(height) / 2.0);
-        let side = f64::from(width.min(height));
-        let thick = side * 0.09;
-        let radius = side / 2.0 - thick;
-        cr.set_line_cap(cairo::LineCap::Round);
-        cr.set_line_width(thick);
-        cr.set_source_rgba(1.0, 1.0, 1.0, 0.10);
-        cr.arc(cx, cy, radius, 0.0, PI * 2.0);
-        let _ = cr.stroke();
-        let end = -PI / 2.0 + PI * 2.0 * fraction.clamp(0.001, 1.0) * progress.get();
-        for (extra, alpha) in [(thick * 1.6, 0.10), (thick * 0.7, 0.20), (0.0, 1.0)] {
-            cr.set_line_width(thick + extra);
-            source(cr, color, alpha);
-            cr.arc(cx, cy, radius, -PI / 2.0, end);
-            let _ = cr.stroke();
-        }
-        let offset = if small.is_empty() { side * 0.09 } else { 0.0 };
-        centered(cr, &big, cx, cy + offset + side * 0.02, side * 0.24, true, 1.0);
-        centered(cr, &small, cx, cy + side * 0.17, side * 0.095, false, 0.62);
-    });
-    area
-}
-
 /// Un día de la gráfica.
 pub struct Day {
     pub short: String,
@@ -100,7 +70,7 @@ pub struct Day {
 
 /// Curva suave de horas de clase y puntos de entregas; al pasar el ratón, el detalle.
 pub fn workload(stage: &Stage, days: Vec<Day>) -> gtk4::DrawingArea {
-    let area = stage.area(200, 190);
+    let area = stage.area(200, 150);
     area.set_hexpand(true);
     let hover: Rc<Cell<Option<usize>>> = Rc::default();
     let count = days.len().max(2);
@@ -142,20 +112,18 @@ pub fn workload(stage: &Stage, days: Vec<Day>) -> gtk4::DrawingArea {
         cr.line_to(x(0), base);
         cr.close_path();
         let fill = cairo::LinearGradient::new(0.0, 0.0, 0.0, base);
-        fill.add_color_stop_rgba(0.0, 0.35, 0.65, 1.0, 0.45);
-        fill.add_color_stop_rgba(1.0, 0.35, 0.65, 1.0, 0.0);
+        fill.add_color_stop_rgba(0.0, 0.55, 0.71, 1.0, 0.16);
+        fill.add_color_stop_rgba(1.0, 0.55, 0.71, 1.0, 0.0);
         let _ = cr.set_source(&fill);
         let _ = cr.fill();
-        for (line, alpha) in [(9.0, 0.14), (3.0, 1.0)] {
-            curve();
-            cr.set_line_width(line);
-            source(cr, "#6fb4ff", alpha);
-            let _ = cr.stroke();
-        }
+        curve();
+        cr.set_line_width(1.6);
+        source(cr, "#8db6ff", 1.0);
+        let _ = cr.stroke();
         for (i, day) in days.iter().enumerate() {
             if !day.due.is_empty() {
-                source(cr, "#ffb340", 1.0);
-                cr.arc(x(i), y(day.hours), 4.5 + day.due.len().min(3) as f64, 0.0, PI * 2.0);
+                source(cr, "#efbb72", 1.0);
+                cr.arc(x(i), y(day.hours), 2.5 + day.due.len().min(3) as f64, 0.0, PI * 2.0);
                 let _ = cr.fill();
             }
             if i % 2 == 0 {
@@ -177,7 +145,7 @@ pub fn workload(stage: &Stage, days: Vec<Day>) -> gtk4::DrawingArea {
         let (box_width, box_height) = (210.0, 14.0 + lines.len() as f64 * 17.0);
         let left = if x(index) + box_width + 14.0 < width { x(index) + 12.0 } else { x(index) - box_width - 12.0 };
         rounded(cr, left, 4.0, box_width, box_height, 12.0);
-        cr.set_source_rgba(0.06, 0.07, 0.12, 0.92);
+        cr.set_source_rgba(0.11, 0.12, 0.14, 0.98);
         let _ = cr.fill_preserve();
         cr.set_source_rgba(1.0, 1.0, 1.0, 0.25);
         let _ = cr.stroke();
@@ -200,7 +168,7 @@ pub struct Slot {
 
 /// El día en una línea, con la hora actual marcada y detalle al pasar el ratón.
 pub fn timeline(stage: &Stage, slots: Vec<Slot>, now: f64) -> gtk4::DrawingArea {
-    let area = stage.area(200, 74);
+    let area = stage.area(200, 66);
     area.set_hexpand(true);
     // Horas enteras, con la actual dentro y al menos ocho, para que un solo bloque no llene la línea.
     let first = (slots.iter().fold(now, |a, s| a.min(s.start)) / 60.0).floor() * 60.0;
@@ -228,32 +196,37 @@ pub fn timeline(stage: &Stage, slots: Vec<Slot>, now: f64) -> gtk4::DrawingArea 
             let crosses = |other: &Slot| other.start < slot.end && slot.start < other.end;
             let before = slots[..index].iter().filter(|s| crosses(s)).count();
             let (top, tall) = match (before, slots[index + 1..].iter().any(crosses)) {
-                (0, false) => (8.0, 44.0),
-                (n, _) => (8.0 + (n % 2) as f64 * 23.0, 21.0),
+                (0, false) => (8.0, 36.0),
+                (n, _) => (8.0 + (n % 2) as f64 * 19.0, 17.0),
             };
             let (left, wide) = (x(slot.start) + 2.0, (x(slot.end) - x(slot.start) - 4.0) * progress.get());
             if wide <= 0.0 {
                 continue;
             }
-            let live = slot.start <= now && now < slot.end;
-            rounded(cr, left, top, wide, tall, 12.0);
-            source(cr, slot.color, if live { 0.95 } else if slot.end <= now { 0.22 } else { 0.55 });
+            // Relleno tenue y canto de color; lo que ya pasó se apaga.
+            let past = slot.end <= now;
+            let live = !past && slot.start <= now;
+            rounded(cr, left, top, wide, tall, 6.0);
+            source(cr, slot.color, if live { 0.42 } else if past { 0.10 } else { 0.22 });
+            let _ = cr.fill();
+            rounded(cr, left, top, 3.0_f64.min(wide), tall, 1.5);
+            source(cr, slot.color, if past { 0.35 } else { 1.0 });
             let _ = cr.fill();
             if wide > 36.0 {
-                let fit = ((wide - 14.0) / 6.8) as usize;
+                let fit = ((wide - 16.0) / 6.6) as usize;
                 let short: String = slot.name.chars().take(fit).collect();
-                write(cr, &short, left + 8.0, top + tall / 2.0 + 4.0, 11.5, true, 0.96);
+                write(cr, &short, left + 10.0, top + tall / 2.0 + 4.0, 11.5, false, if past { 0.45 } else { 0.95 });
             }
         }
-        write(cr, &clock(first), 0.0, 70.0, 10.5, false, 0.55);
-        centered(cr, &clock(last), width - 16.0, 70.0, 10.5, false, 0.55);
+        write(cr, &clock(first), 0.0, 62.0, 10.5, false, 0.55);
+        centered(cr, &clock(last), width - 16.0, 62.0, 10.5, false, 0.55);
         if now >= first && now <= last {
             cr.set_source_rgba(1.0, 1.0, 1.0, 1.0);
-            cr.set_line_width(2.0);
+            cr.set_line_width(1.0);
             cr.move_to(x(now), 2.0);
-            cr.line_to(x(now), 58.0);
+            cr.line_to(x(now), 48.0);
             let _ = cr.stroke();
-            cr.arc(x(now), 3.0, 3.5, 0.0, PI * 2.0);
+            cr.arc(x(now), 3.0, 2.5, 0.0, PI * 2.0);
             let _ = cr.fill();
         }
     });

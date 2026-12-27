@@ -1,4 +1,4 @@
-//! El contenido de cada página. Cada `card` es un panel de cristal.
+//! El contenido de cada página: secciones con aire, filas finas y poco color.
 
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
@@ -18,8 +18,14 @@ use crate::store::{self, flag, list, local_time, text, Store};
 const DAYS: [&str; 7] = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
 const MONTHS: [&str; 12] = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
                             "septiembre", "octubre", "noviembre", "diciembre"];
-/// Los mismos colores por materia que en el iPhone.
-pub const PALETTE: [&str; 8] = ["#4aa3ff", "#c77dff", "#ff5c85", "#ffb340", "#4ade80", "#4fd1e8", "#8b87ff", "#ffd93d"];
+const ACCENT: &str = "#8db6ff";
+const GREEN: &str = "#86d4a6";
+const AMBER: &str = "#efbb72";
+const RED: &str = "#f4849a";
+const GRAY: &str = "#7c8190";
+/// Los tonos por materia del iPhone, en el mismo orden pero más apagados.
+pub const COLORS: [&str; 13] = ["#6fa8ff", "#bb9cf5", "#f08aa4", "#eeb36b", "#7ccf9f", "#74c5d8", "#959cf7", "#e2cc74",
+                                ACCENT, GREEN, AMBER, RED, GRAY];
 
 /// Lo que una página necesita de la ventana.
 pub struct Context {
@@ -49,6 +55,13 @@ pub fn tag(content: &str, class: &str) -> gtk4::Label {
     label
 }
 
+/// Una sola línea que se recorta con puntos si no cabe.
+fn short(content: &str, class: &str) -> gtk4::Label {
+    let label = tag(content, class);
+    label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    label
+}
+
 pub fn row_box(spacing: i32) -> gtk4::Box {
     gtk4::Box::new(gtk4::Orientation::Horizontal, spacing)
 }
@@ -57,47 +70,67 @@ pub fn column(spacing: i32) -> gtk4::Box {
     gtk4::Box::new(gtk4::Orientation::Vertical, spacing)
 }
 
-fn card(title: &str, note: &str) -> gtk4::Box {
-    let card = column(12);
-    card.add_css_class("card");
-    if !title.is_empty() {
-        let head = row_box(8);
-        let name = label(title, "heading");
-        name.set_hexpand(true);
-        head.append(&name);
-        head.append(&tag(note, "muted"));
-        card.append(&head);
+pub fn color_class(color: &str) -> String {
+    format!("k{}", color.trim_start_matches('#'))
+}
+
+/// Franja vertical con el color de la materia o el calendario.
+fn bar(color: &str) -> gtk4::Box {
+    let bar = column(0);
+    bar.add_css_class("bar");
+    bar.add_css_class(&color_class(color));
+    bar
+}
+
+fn dot(color: &str) -> gtk4::Box {
+    let dot = column(0);
+    dot.add_css_class("dot");
+    dot.add_css_class(&color_class(color));
+    dot.set_valign(gtk4::Align::Center);
+    dot.set_halign(gtk4::Align::Center);
+    dot
+}
+
+fn rule() -> gtk4::Box {
+    let rule = column(0);
+    rule.add_css_class("rule");
+    rule
+}
+
+/// Título de sección y, debajo, su contenido.
+fn section(title: &str, end: Option<gtk4::Widget>) -> gtk4::Box {
+    let section = column(10);
+    let head = row_box(10);
+    head.add_css_class("section-head");
+    let name = label(title, "section");
+    name.set_hexpand(true);
+    head.append(&name);
+    if let Some(end) = end {
+        head.append(&end);
     }
-    card
+    section.append(&head);
+    section
 }
 
-fn colored(content: &str, color: &str, class: &str) -> gtk4::Label {
-    let label = tag("", class);
-    label.set_markup(&format!("<span foreground=\"{color}\">{}</span>", glib::markup_escape_text(content)));
-    label
+fn link(title: &str, action: impl Fn() + 'static) -> gtk4::Button {
+    let button = chip(title, "more", action);
+    button.set_valign(gtk4::Align::Center);
+    button
 }
 
-pub fn color_index(name: &str) -> usize {
-    name.chars().map(|c| c as usize).sum::<usize>() % PALETTE.len()
-}
-
-fn color_of(name: &str) -> &'static str {
-    PALETTE[color_index(name)]
-}
-
-fn item(mark: &str, color: &str, title: &str, detail: &str, end: Option<gtk4::Label>) -> gtk4::Box {
-    let line = row_box(12);
-    line.add_css_class("item");
-    let badge = colored(mark, color, "avatar");
-    badge.set_width_chars(2);
-    badge.set_xalign(0.5);
-    line.append(&badge);
-    let words = column(1);
+/// Fila: franja de color, título con detalle y un dato a la derecha.
+fn item(color: &str, title: &str, detail: &str, end: Option<gtk4::Label>) -> gtk4::Box {
+    let line = row_box(14);
+    line.add_css_class("line");
+    line.append(&bar(color));
+    let words = column(2);
     words.set_hexpand(true);
     words.set_valign(gtk4::Align::Center);
-    words.append(&label(title, "strong"));
+    let title_label = short(title, "strong");
+    title_label.set_tooltip_text(Some(title));
+    words.append(&title_label);
     if !detail.is_empty() {
-        words.append(&label(detail, "muted"));
+        words.append(&short(detail, "muted"));
     }
     line.append(&words);
     if let Some(end) = end {
@@ -106,10 +139,20 @@ fn item(mark: &str, color: &str, title: &str, detail: &str, end: Option<gtk4::La
     line
 }
 
-fn empty(card: &gtk4::Box, is_empty: bool, message: &str) {
-    if is_empty {
-        card.append(&label(message, "muted"));
+/// Quita la raya de la última fila de una lista.
+fn finish(rows: &gtk4::Box) {
+    let mut last = rows.last_child();
+    while let Some(widget) = last {
+        if widget.has_css_class("line") {
+            widget.add_css_class("last");
+            return;
+        }
+        last = widget.first_child();
     }
+}
+
+fn color_of(name: &str) -> &'static str {
+    COLORS[name.chars().map(|c| c as usize).sum::<usize>() % 8]
 }
 
 fn chip(title: &str, class: &str, action: impl Fn() + 'static) -> gtk4::Button {
@@ -120,12 +163,9 @@ fn chip(title: &str, class: &str, action: impl Fn() + 'static) -> gtk4::Button {
     button
 }
 
-fn grid() -> gtk4::Grid {
-    gtk4::Grid::builder().column_spacing(16).row_spacing(16).column_homogeneous(true).build()
-}
-
-fn initial(name: &str) -> String {
-    name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "·".into())
+/// Dos columnas con hueco generoso.
+fn columns() -> gtk4::Grid {
+    gtk4::Grid::builder().column_spacing(40).row_spacing(32).column_homogeneous(true).build()
 }
 
 pub fn date_name(date: NaiveDate) -> String {
@@ -176,12 +216,26 @@ fn block_name(block: &Value) -> &str {
 
 fn open_uri(uri: &str) {
     let context = gio::AppLaunchContext::new();
-    context.unsetenv("GSK_RENDERER"); // es solo para nuestra ventana
     let _ = gio::AppInfo::launch_default_for_uri(uri, Some(&context));
 }
 
 fn open_path(path: &Path) {
     open_uri(&gio::File::for_path(path).uri());
+}
+
+/// «Hoy 18:00», «Mañana», «jue 31»: lo justo para una columna.
+fn due_text(due: NaiveDateTime, now: NaiveDateTime) -> (String, &'static str) {
+    let days = (due.date() - now.date()).num_days();
+    if due < now {
+        let late = (now - due).num_days();
+        return (if late == 0 { "Vencida hoy".into() } else { format!("Hace {}", plural(late as usize, "día", "días")) }, "num red");
+    }
+    match days {
+        0 => (format!("Hoy {}", due.format("%H:%M")), "num amber"),
+        1 => (format!("Mañana {}", due.format("%H:%M")), "num amber"),
+        2..=6 => (format!("{} {}", short_day(due.date()), due.format("%H:%M")), "num muted"),
+        _ => (format!("{} {}", due.day(), MONTHS[due.month0() as usize].chars().take(3).collect::<String>()), "num muted"),
+    }
 }
 
 fn task_item(task: &Value) -> gtk4::Widget {
@@ -190,30 +244,23 @@ fn task_item(task: &Value) -> gtk4::Widget {
         name => name,
     };
     let due = local_time(text(task, "due"));
-    let done = flag(task, "done");
-    let end = due.filter(|_| !done).map(|due| {
-        let left = due - Local::now().naive_local();
-        if left < Duration::zero() {
-            tag("Atrasada", "pill red")
-        } else if left < Duration::days(1) {
-            tag(&format!("{} h", left.num_hours().max(1)), "pill amber")
-        } else {
-            let days = left.num_days();
-            tag(&format!("{days} día{}", if days == 1 { "" } else { "s" }), "pill")
-        }
-    });
-    let detail = due.map_or_else(
-        || course.to_string(),
-        |due| format!("{course} · {} · {}", date_name(due.date()), due.format("%H:%M")),
-    );
-    let (mark, color) = if done { ("✓".to_string(), "#4ade80") } else { (initial(course), color_of(course)) };
-    let line = item(&mark, color, text(task, "title"), &detail, end);
+    let end = if flag(task, "done") {
+        Some(tag("Entregada", "green"))
+    } else {
+        due.map(|due| {
+            let (words, class) = due_text(due, Local::now().naive_local());
+            let end = tag(&words, class);
+            end.set_tooltip_text(Some(&format!("{} · {}", date_name(due.date()), due.format("%H:%M"))));
+            end
+        })
+    };
+    let line = item(color_of(course), text(task, "title"), course, end);
     let link = text(task, "link").to_string();
     if !link.starts_with("https://") {
         return line.upcast();
     }
-    let button = gtk4::Button::builder().child(&line).tooltip_text("Abrir en Classroom").build();
-    button.add_css_class("plain");
+    let button = gtk4::Button::builder().child(&line).build();
+    button.add_css_class("row");
     button.connect_clicked(move |_| open_uri(&link));
     button.upcast()
 }
@@ -222,12 +269,13 @@ fn absence_item(absence: &Value) -> gtk4::Box {
     let count = number(absence, "count").unwrap_or(0.0);
     let limit = number(absence, "limit").unwrap_or(0.0);
     let used = if limit > 0.0 { count / limit } else { 0.0 };
-    let line = column(5);
+    let line = column(8);
+    line.add_css_class("line");
     let head = row_box(8);
-    let name = label(text(absence, "subject"), "strong");
+    let name = short(text(absence, "subject"), "strong");
     name.set_hexpand(true);
     head.append(&name);
-    head.append(&tag(&format!("{count} de {limit}"), "muted"));
+    head.append(&tag(&format!("{count} de {limit}"), "num muted"));
     line.append(&head);
     let bar = gtk4::ProgressBar::new();
     bar.set_fraction(used.clamp(0.0, 1.0));
@@ -258,11 +306,9 @@ enum Kind {
     Task,
 }
 
-const PETA: &str = "#4ade80";
-
 fn event_color(event: &Value) -> &'static str {
     match text(event, "calendar") {
-        store::PETA => PETA,
+        store::PETA => GREEN,
         name => color_of(name),
     }
 }
@@ -274,7 +320,7 @@ fn moments(state: &Value, day: NaiveDate) -> Vec<Moment> {
     for exam in list(state, "exams").iter().filter(|x| text(x, "date") == key) {
         let start = minutes(text(exam, "time"));
         found.push(Moment { start, end: start + 60, title: format!("Examen: {}", text(exam, "subject")),
-                            detail: String::new(), color: "#ffb340", kind: Kind::Exam });
+                            detail: String::new(), color: AMBER, kind: Kind::Exam });
     }
     if found.is_empty() {
         // En día de examen no hay horario regular.
@@ -285,7 +331,7 @@ fn moments(state: &Value, day: NaiveDate) -> Vec<Moment> {
                 end: minutes(text(block, "end")),
                 title: block_name(block).to_string(),
                 detail: text(block, "room").to_string(),
-                color: if rest { "#6b7089" } else { color_of(text(block, "subject")) },
+                color: if rest { GRAY } else { color_of(text(block, "subject")) },
                 kind: if rest { Kind::Break } else { Kind::Class },
             });
         }
@@ -306,7 +352,7 @@ fn moments(state: &Value, day: NaiveDate) -> Vec<Moment> {
         if let Some(due) = local_time(text(task, "due")).filter(|d| d.date() == day) {
             let minute = i64::from(due.hour() * 60 + due.minute());
             found.push(Moment { start: minute, end: minute, title: text(task, "title").to_string(),
-                                detail: "Entrega".into(), color: "#ff5c85", kind: Kind::Task });
+                                detail: "Entrega".into(), color: RED, kind: Kind::Task });
         }
     }
     found.sort_by_key(|m| (m.kind != Kind::AllDay, m.start, m.end));
@@ -356,9 +402,27 @@ fn plural(count: usize, one: &str, many: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { many })
 }
 
+/// Cifras de la barra lateral, en el orden de las páginas.
+pub fn badges(store: &Store, state: &Value) -> [usize; 5] {
+    [0, pending(state).len() - tasks_in(state, Urgency::Stale).len(), 0, 0, store.listing("para-iphone").len()]
+}
+
+/// Cuándo llegó lo último del iPhone.
+pub fn sync_text(state: &Value) -> (String, &'static str) {
+    let now = Local::now().timestamp();
+    match state.get("syncedAt").and_then(Value::as_i64).map(|t| (now - t).max(0) / 60) {
+        None => ("Sin vincular".into(), GRAY),
+        Some(0) => ("Recién sincronizado".into(), GREEN),
+        Some(m) if m < 60 => (format!("Hace {m} min"), GREEN),
+        Some(m) if m < 24 * 60 => (format!("Hace {} h", m / 60), GREEN),
+        Some(m) => (format!("Hace {}", plural((m / 1440) as usize, "día", "días")), AMBER),
+    }
+}
+
 // ── Inicio ─────────────────────────────────────────────────────
 
-fn hero(context: &Context, state: &Value) -> gtk4::Box {
+/// Lo que toca ahora o lo siguiente, con la cuenta a la derecha.
+fn hero(state: &Value) -> gtk4::Box {
     let now = Local::now().naive_local();
     let minute = i64::from(now.hour() * 60 + now.minute());
     let timed = |day: NaiveDate| -> Vec<Moment> {
@@ -369,135 +433,76 @@ fn hero(context: &Context, state: &Value) -> gtk4::Box {
     let next = today.iter().find(|m| m.kind != Kind::Break && m.start > minute);
     let coming = (1..14).find_map(|offset| {
         let day = now.date() + Duration::days(offset);
-        timed(day).into_iter().find(|m| m.kind != Kind::Break).map(|m| (offset, day, m))
+        timed(day).into_iter().find(|m| m.kind != Kind::Break).map(|m| (day, m))
     });
 
-    let (fraction, color, big, small, over, title, under) = if let Some(m) = current {
-        let after = next.map_or_else(|| format!("Hasta las {}", clock_text(m.end)),
-                                     |n| format!("Sigue {} a las {}", n.title, clock_text(n.start)));
+    let mut done = None;
+    let (over, color, title, under, big, small) = if let Some(m) = current {
+        done = Some((minute - m.start) as f64 / (m.end - m.start).max(1) as f64);
+        let after = next.map_or_else(|| format!("Termina a las {}", clock_text(m.end)),
+                                     |n| format!("Después, {} a las {}", n.title, clock_text(n.start)));
         let under = if m.kind == Kind::Class && !m.detail.is_empty() { format!("{} · {after}", m.detail) } else { after };
-        ((minute - m.start) as f64 / (m.end - m.start).max(1) as f64, m.color, (m.end - minute).to_string(),
-         "minutos".to_string(), "AHORA", m.title.clone(), under)
+        ("Ahora", m.color, m.title.clone(), under, (m.end - minute).to_string(), "min restantes")
     } else if let Some(m) = next {
         let wait = m.start - minute;
-        let (big, small) = if wait < 100 { (wait.to_string(), "en min") } else { (format!("{}h", wait / 60), "faltan") };
-        (0.0, m.color, big, small.into(), "LO SIGUIENTE", m.title.clone(),
-         format!("Hoy a las {} {}", clock_text(m.start), m.detail))
-    } else if let Some((offset, day, m)) = &coming {
-        (0.0, m.color, offset.to_string(), if *offset == 1 { "día".into() } else { "días".into() }, "LO SIGUIENTE",
-         m.title.clone(), format!("{} a las {}", if *offset == 1 { "Mañana".into() } else { date_name(*day) }, clock_text(m.start)))
+        let (big, small) = if wait < 100 { (wait.to_string(), "minutos") } else { ((wait / 60).to_string(), "horas") };
+        ("A continuación", m.color, m.title.clone(), format!("Hoy a las {}", clock_text(m.start)), big, small)
+    } else if let Some((day, m)) = &coming {
+        let wait = (day.and_hms_opt(0, 0, 0).unwrap_or(now) - now).num_minutes() + m.start;
+        let (big, small) = if wait < 48 * 60 { ((wait / 60).to_string(), "horas") } else { ((wait / 1440).to_string(), "días") };
+        let when = relative_day(*day);
+        let when = when[..1].to_uppercase() + &when[1..];
+        ("A continuación", m.color, m.title.clone(), format!("{when} a las {}", clock_text(m.start)), big, small)
     } else {
-        (1.0, "#4ade80", "✓".into(), "libre".into(), "HOY", "Nada en la agenda".into(),
-         "Buen momento para adelantar tareas".into())
+        ("Hoy", GREEN, "Nada en la agenda".into(), "Buen momento para adelantar tareas".into(), String::new(), "")
     };
 
-    let card = card("", "");
-    let line = row_box(20);
-    line.set_vexpand(true);
-    line.append(&draw::ring(&context.stage, 124, fraction, color, big, small));
+    let hero = column(18);
+    let line = row_box(24);
     let words = column(4);
-    words.set_valign(gtk4::Align::Center);
     words.set_hexpand(true);
-    words.append(&colored(over, color, "over"));
-    words.append(&label(&title, "hero"));
+    words.set_valign(gtk4::Align::End);
+    let head = row_box(8);
+    head.append(&dot(color));
+    // «Peta: Tirón» se lee mejor como origen y título.
+    let (origin, title) = title.split_once(": ").map_or(("", title.as_str()), |(origin, title)| (origin, title));
+    head.append(&tag(&if origin.is_empty() { over.to_string() } else { format!("{over} · {origin}") }, "muted"));
+    words.append(&head);
+    words.append(&label(title, "hero"));
     words.append(&label(&under, "muted"));
     line.append(&words);
-    card.append(&line);
-    card
+    if !big.is_empty() {
+        let count = column(0);
+        count.set_valign(gtk4::Align::End);
+        let big = tag(&big, "count");
+        big.set_xalign(1.0);
+        count.append(&big);
+        let small = tag(small, "muted");
+        small.set_xalign(1.0);
+        count.append(&small);
+        line.append(&count);
+    }
+    hero.append(&line);
+    if let Some(done) = done {
+        let progress = gtk4::ProgressBar::new();
+        progress.set_fraction(done);
+        hero.append(&progress);
+    }
+    hero
 }
 
-/// Una celda de la tira de estado: punto de color, nombre y dato.
-fn sensor(context: &Context, name: &str, value: &str, color: &str, page: usize) -> gtk4::Button {
-    let inner = column(1);
-    let head = row_box(6);
-    head.append(&colored("●", color, "dot"));
-    head.append(&tag(name, "over-soft"));
-    inner.append(&head);
-    let value = tag(value, "strong");
-    value.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-    inner.append(&value);
-    let button = gtk4::Button::builder().child(&inner).hexpand(true).build();
-    button.add_css_class("sensor");
-    let go = context.go.clone();
-    button.connect_clicked(move |_| go(page));
-    button
-}
-
-fn sensors(context: &Context, state: &Value) -> gtk4::Box {
-    let now = Local::now();
-    let strip = card("", "");
-    strip.add_css_class("slim");
-    let line = row_box(6);
-    line.set_homogeneous(true);
-
-    let (value, color) = match state.get("syncedAt").and_then(Value::as_i64).map(|t| (now.timestamp() - t).max(0) / 60) {
-        None => ("Sin vincular".to_string(), "#8b8fa8"),
-        Some(0) => ("Recién sincronizado".into(), "#4ade80"),
-        Some(m) if m < 60 => (format!("Hace {m} min"), "#4ade80"),
-        Some(m) if m < 24 * 60 => (format!("Hace {} h", m / 60), "#4ade80"),
-        Some(m) => (format!("Hace {}", plural((m / 1440) as usize, "día", "días")), "#ffb340"),
-    };
-    line.append(&sensor(context, "iPhone", &value, color, 4));
-
-    let (soon, open) = (tasks_in(state, Urgency::Now).len(), pending(state).len());
-    let (value, color) = if soon > 0 { (plural(soon, "urgente", "urgentes"), "#ff5c85") }
-        else if open > 0 { (plural(open, "pendiente", "pendientes"), "#4aa3ff") }
-        else { ("Al día".to_string(), "#4ade80") };
-    line.append(&sensor(context, "Tareas", &value, color, 1));
-
-    let workout = store::events(state).into_iter()
-        .find(|(_, end, e)| text(e, "calendar") == store::PETA && *end > now.naive_local());
-    if let Some((start, _, event)) = workout {
-        let title = text(event, "title").trim_start_matches("Peta: ");
-        let value = format!("{title}, {} {}", relative_day(start.date()), start.format("%H:%M"));
-        line.append(&sensor(context, "Peta", &value, PETA, 3));
-    }
-
-    if let Some(exam) = exams(state).first() {
-        let value = match days_left(text(exam, "date")).unwrap_or(0) {
-            0 => "Examen hoy".to_string(),
-            1 => "Examen mañana".into(),
-            days => format!("Examen en {days} días"),
-        };
-        line.append(&sensor(context, "Escuela", &value, "#ffb340", 2));
-    } else if !list(state, "schedule").is_empty() {
-        line.append(&sensor(context, "Escuela", "Sin exámenes", "#4ade80", 2));
-    }
-    strip.append(&line);
-    strip
-}
-
-fn stat(context: &Context, value: &str, caption: &str, color: &str, page: usize) -> gtk4::Button {
-    let inner = column(2);
-    inner.add_css_class("card");
-    inner.append(&colored(value, color, "number"));
-    inner.append(&label(caption, "muted"));
-    let button = gtk4::Button::builder().child(&inner).build();
-    button.add_css_class("tile");
-    let go = context.go.clone();
-    button.connect_clicked(move |_| go(page));
-    button
-}
-
-/// Solo las cifras que existen: sin datos no hay tarjeta.
-fn stats(context: &Context, state: &Value) -> Option<gtk4::Box> {
-    let line = row_box(16);
-    line.set_homogeneous(true);
-    let grades: Vec<f64> = list(state, "grades").iter().filter_map(|g| number(g, "average")).collect();
-    if !grades.is_empty() {
-        let average = grades.iter().sum::<f64>() / grades.len() as f64;
-        line.append(&stat(context, &format!("{average:.1}"), "promedio", "#4ade80", 2));
-    }
-    let absences = list(state, "absences");
-    if !absences.is_empty() {
-        let missed = absences.iter().filter_map(|a| number(a, "count")).fold(0.0, |a, b| a + b);
-        line.append(&stat(context, &missed.to_string(), "faltas", "#ffb340", 2));
-    }
-    if let Some((exam, days)) = exams(state).first().and_then(|x| Some((*x, days_left(text(x, "date"))?))) {
-        let unit = if days == 1 { "día" } else { "días" };
-        line.append(&stat(context, &days.to_string(), &format!("{unit} para {}", text(exam, "subject")), "#ff5c85", 2));
-    }
-    line.first_child().map(|_| line)
+fn day_slots(state: &Value, day: NaiveDate) -> Vec<Slot> {
+    moments(state, day)
+        .into_iter()
+        .filter(|m| !matches!(m.kind, Kind::AllDay | Kind::Task))
+        .map(|m| Slot {
+            start: m.start as f64,
+            end: m.end as f64,
+            detail: format!("{} – {} {}", clock_text(m.start), clock_text(m.end), m.detail),
+            name: m.title,
+            color: m.color,
+        })
+        .collect()
 }
 
 fn workload(state: &Value) -> Vec<Day> {
@@ -523,125 +528,136 @@ fn short_day(day: NaiveDate) -> String {
 
 /// Siete columnas con lo de cada día; las clases se resumen en una línea.
 fn week(context: &Context, state: &Value) -> gtk4::Box {
-    let card = card("Tu semana", "");
-    let days = row_box(6);
+    let days = row_box(0);
     days.set_homogeneous(true);
     let today = Local::now().date_naive();
     for offset in 0..7 {
         let day = today + Duration::days(offset);
-        let cell = column(5);
-        let head = row_box(5);
-        head.append(&tag(&short_day(day), "muted"));
-        head.append(&tag(&day.day().to_string(), "strong"));
+        let cell = column(7);
+        cell.set_valign(gtk4::Align::Start);
+        let head = column(0);
+        head.append(&tag(&if offset == 0 { "hoy".to_string() } else { short_day(day) }, if offset == 0 { "accent" } else { "muted" }));
+        head.append(&tag(&day.day().to_string(), "number"));
         cell.append(&head);
 
         let all = moments(state, day);
         let lessons = all.iter().filter(|m| m.kind == Kind::Class).count();
         let rest: Vec<&Moment> = all.iter().filter(|m| !matches!(m.kind, Kind::Class | Kind::Break)).collect();
-        if lessons > 0 {
-            cell.append(&tag(&plural(lessons, "clase", "clases"), "muted"));
-        }
         for moment in rest.iter().take(3) {
-            let entry = colored(moment.title.trim_start_matches("Peta: "), moment.color, "entry");
-            entry.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+            let entry = row_box(6);
+            entry.append(&dot(moment.color));
+            let name = short(moment.title.trim_start_matches("Peta: "), "");
+            name.set_hexpand(true);
+            entry.append(&name);
             let when = if moment.kind == Kind::AllDay { "Todo el día".to_string() } else { clock_text(moment.start) };
             entry.set_tooltip_text(Some(&format!("{}\n{when}", moment.title)));
             cell.append(&entry);
         }
         if rest.len() > 3 {
-            cell.append(&tag(&format!("+{}", rest.len() - 3), "muted"));
+            cell.append(&short(&format!("{} más", rest.len() - 3), "muted"));
         }
-        if all.is_empty() {
-            cell.append(&tag("libre", "faint"));
+        if lessons > 0 {
+            cell.append(&short(&plural(lessons, "clase", "clases"), "muted"));
         }
         let button = gtk4::Button::builder().child(&cell).build();
         button.add_css_class("day");
-        if offset == 0 {
-            button.add_css_class("today");
+        match offset {
+            0 => button.add_css_class("today"),
+            1 => button.add_css_class("after"),
+            _ => {}
         }
         let go = context.go.clone();
         button.connect_clicked(move |_| go(3));
         days.append(&button);
     }
-    card.append(&days);
-    card
+    days
+}
+
+fn figure(value: &str, caption: &str) -> gtk4::Box {
+    let figure = column(0);
+    figure.append(&tag(value, "number"));
+    figure.append(&short(caption, "muted"));
+    figure
+}
+
+/// Solo las cifras que existen: sin datos no aparecen.
+fn figures(state: &Value) -> Option<gtk4::Box> {
+    let line = row_box(24);
+    line.set_homogeneous(true);
+    let grades: Vec<f64> = list(state, "grades").iter().filter_map(|g| number(g, "average")).collect();
+    if !grades.is_empty() {
+        line.append(&figure(&format!("{:.1}", grades.iter().sum::<f64>() / grades.len() as f64), "promedio"));
+    }
+    let absences = list(state, "absences");
+    if !absences.is_empty() {
+        let missed = absences.iter().filter_map(|a| number(a, "count")).fold(0.0, |a, b| a + b);
+        line.append(&figure(&missed.to_string(), "faltas"));
+    }
+    if let Some((exam, days)) = exams(state).first().and_then(|x| Some((*x, days_left(text(x, "date"))?))) {
+        let unit = if days == 1 { "día" } else { "días" };
+        line.append(&figure(&days.to_string(), &format!("{unit} para {}", text(exam, "subject"))));
+    }
+    line.first_child().map(|_| line)
 }
 
 pub fn home(context: &Context, state: &Value) -> gtk4::Widget {
-    let page = column(16);
-    page.append(&sensors(context, state));
-
-    let top = grid();
-    top.attach(&hero(context, state), 0, 0, 7, 1);
-    let urgent = tasks_in(state, Urgency::Now);
-    let stale = tasks_in(state, Urgency::Stale).len();
-    let box_urgent = card("Urgente", "");
-    for task in urgent.iter().take(3) {
-        box_urgent.append(&task_item(task));
-    }
-    empty(&box_urgent, urgent.is_empty(), "Nada vence en las próximas 48 horas.");
-    let go = context.go.clone();
-    if urgent.len() > 3 {
-        let go = go.clone();
-        box_urgent.append(&chip(&format!("Ver {} más", urgent.len() - 3), "chip", move || go(1)));
-    }
-    if stale > 0 {
-        box_urgent.append(&chip(&plural(stale, "atrasada de antes", "atrasadas de antes"), "chip", move || go(1)));
-    }
-    top.attach(&box_urgent, 7, 0, 6, 1);
-    page.append(&top);
+    let page = column(30);
+    page.append(&hero(state));
 
     let now = Local::now().naive_local();
-    let slots: Vec<Slot> = moments(state, now.date())
-        .into_iter()
-        .filter(|m| !matches!(m.kind, Kind::AllDay | Kind::Task))
-        .map(|m| Slot {
-            start: m.start as f64,
-            end: m.end as f64,
-            detail: format!("{} – {} {}", clock_text(m.start), clock_text(m.end), m.detail),
-            name: m.title,
-            color: m.color,
-        })
-        .collect();
-    if !slots.is_empty() {
-        let today = card("Tu día", "");
-        today.append(&draw::timeline(&context.stage, slots, f64::from(now.hour() * 60 + now.minute())));
-        page.append(&today);
+    let slots = day_slots(state, now.date());
+    let minute = f64::from(now.hour() * 60 + now.minute());
+    if slots.iter().any(|slot| slot.end > minute) {
+        page.append(&draw::timeline(&context.stage, slots, minute));
     }
+    page.append(&rule());
     page.append(&week(context, state));
-    if let Some(stats) = stats(context, state) {
-        page.append(&stats);
-    }
-    if !list(state, "schedule").is_empty() {
-        let flow = card("Carga de dos semanas", "● entregas y exámenes");
-        flow.append(&draw::workload(&context.stage, workload(state)));
-        page.append(&flow);
-    }
+    page.append(&rule());
 
-    let lower = grid();
-    let mut later = tasks_in(state, Urgency::Week);
-    later.extend(tasks_in(state, Urgency::Later));
-    later.extend(tasks_in(state, Urgency::Undated));
-    let share = drop_zone(context, true);
-    if later.is_empty() {
-        lower.attach(&share, 0, 0, 13, 1);
-    } else {
-        let recent = card("Más adelante", &later.len().to_string());
-        for task in later.iter().take(4) {
-            recent.append(&task_item(task));
-        }
-        lower.attach(&recent, 0, 0, 8, 1);
-        lower.attach(&share, 8, 0, 5, 1);
+    let lower = columns();
+    let go = context.go.clone();
+    let (urgent, stale) = (tasks_in(state, Urgency::Now), tasks_in(state, Urgency::Stale).len());
+    let mut shown = urgent.clone();
+    for group in [Urgency::Week, Urgency::Later, Urgency::Undated] {
+        shown.extend(tasks_in(state, group));
     }
+    let all = link("Ver todas", move || go(1));
+    let tasks = section("Tareas", Some(all.upcast()));
+    let rows = column(0);
+    for task in shown.iter().take(urgent.len().clamp(5, 7)) {
+        rows.append(&task_item(task));
+    }
+    finish(&rows);
+    if shown.is_empty() {
+        rows.append(&label("Todo entregado.", "muted"));
+    }
+    tasks.append(&rows);
+    if stale > 0 {
+        tasks.append(&label(&format!("{} sin contar aquí", plural(stale, "atrasada de antes", "atrasadas de antes")), "faint"));
+    }
+    lower.attach(&tasks, 0, 0, 3, 1);
+
+    let side = column(28);
+    if let Some(figures) = figures(state) {
+        let school = section("Escuela", None);
+        school.append(&figures);
+        side.append(&school);
+    }
+    let share = section("Enviar al iPhone", None);
+    share.append(&drop_zone(context, true));
+    side.append(&share);
+    let shortcuts = section("Accesos", None);
+    let buttons = gtk4::Grid::builder().column_spacing(8).row_spacing(8).column_homogeneous(true).build();
+    for (index, (name, uri)) in [("WhatsApp", "https://web.whatsapp.com"), ("Instagram", "https://www.instagram.com"),
+                        ("Classroom", "https://classroom.google.com"), ("iCloud", "https://www.icloud.com")].into_iter().enumerate() {
+        let button = chip(name, "chip", move || open_uri(uri));
+        button.set_halign(gtk4::Align::Fill);
+        buttons.attach(&button, index as i32 % 2, index as i32 / 2, 1, 1);
+    }
+    shortcuts.append(&buttons);
+    side.append(&shortcuts);
+    lower.attach(&side, 3, 0, 2, 1);
     page.append(&lower);
-
-    let links = row_box(8);
-    links.set_halign(gtk4::Align::Center);
-    for (name, uri) in [("WhatsApp", "https://web.whatsapp.com"), ("Instagram", "https://www.instagram.com"),
-                        ("Classroom", "https://classroom.google.com"), ("iCloud", "https://www.icloud.com")] {
-        links.append(&chip(&format!("{name} ↗"), "chip", move || open_uri(uri)));
-    }
-    page.append(&links);
     page.upcast()
 }
 
@@ -675,51 +691,45 @@ fn fill_tasks(into: &gtk4::Box, state: &Value, filter: usize, query: &str) {
         query.is_empty() || format!("{} {}", text(t, "title"), text(t, "course")).to_lowercase().contains(&query)
     });
     if shown.is_empty() {
-        let none = card("", "");
-        none.add_css_class("slim");
-        none.append(&label("Nada por aquí.", "muted"));
-        into.append(&none);
+        into.append(&label("Nada por aquí.", "muted"));
         return;
     }
-    if filter != 0 {
-        let all = card("", "");
-        for task in shown.iter().take(60) {
-            all.append(&task_item(task));
+    let rows_of = |tasks: &[&Value]| {
+        let rows = column(0);
+        for task in tasks.iter().take(60) {
+            rows.append(&task_item(task));
         }
-        into.append(&all);
+        finish(&rows);
+        rows
+    };
+    if filter != 0 {
+        into.append(&rows_of(&shown));
         return;
     }
     for (group, name) in GROUPS {
-        let members: Vec<&&Value> = shown.iter().filter(|t| urgency(due(t), now) == group).collect();
+        let members: Vec<&Value> = shown.iter().copied().filter(|t| urgency(due(t), now) == group).collect();
         if members.is_empty() {
             continue;
         }
-        let rows = column(12);
-        for task in members.iter().take(60) {
-            rows.append(&task_item(task));
-        }
         if group == Urgency::Stale {
             // Lo de otro corte no estorba, pero sigue a un clic.
-            let section = card("", "");
-            section.add_css_class("slim");
-            section.append(&gtk4::Expander::builder().label(format!("{name} · {}", members.len()))
-                .child(&rows).expanded(!query.is_empty()).build());
-            into.append(&section);
+            into.append(&gtk4::Expander::builder().label(format!("{name}  {}", members.len()))
+                .child(&rows_of(&members)).expanded(!query.is_empty()).build());
         } else {
-            let section = card(name, &members.len().to_string());
-            section.append(&rows);
-            into.append(&section);
+            let part = section(name, Some(tag(&members.len().to_string(), "num muted").upcast()));
+            part.append(&rows_of(&members));
+            into.append(&part);
         }
     }
 }
 
 pub fn tasks(context: &Context, state: &Value) -> gtk4::Widget {
-    let page = column(16);
-    let bar = card("", "");
-    bar.add_css_class("slim");
-    let line = row_box(8);
-    let items = column(16);
+    let page = column(26);
+    let line = row_box(14);
+    let items = column(28);
     let state = Rc::new(state.clone());
+    let segments = row_box(2);
+    segments.add_css_class("segments");
     let mut first: Option<gtk4::ToggleButton> = None;
     for (index, name) in ["Pendientes", "Hoy", "Semana", "Entregadas"].iter().enumerate() {
         let button = gtk4::ToggleButton::with_label(name);
@@ -736,9 +746,13 @@ pub fn tasks(context: &Context, state: &Value) -> gtk4::Widget {
                 fill_tasks(&items, &state, index, &query.borrow());
             }
         });
-        line.append(&button);
+        segments.append(&button);
     }
-    let search = gtk4::SearchEntry::builder().placeholder_text("Buscar tarea o materia").hexpand(true).build();
+    line.append(&segments);
+    let space = column(0);
+    space.set_hexpand(true);
+    line.append(&space);
+    let search = gtk4::SearchEntry::builder().placeholder_text("Buscar").width_chars(22).build();
     search.set_text(&context.query.borrow());
     let (filter, query, target, shared) = (context.filter.clone(), context.query.clone(), items.clone(), state.clone());
     search.connect_search_changed(move |search| {
@@ -746,9 +760,7 @@ pub fn tasks(context: &Context, state: &Value) -> gtk4::Widget {
         fill_tasks(&target, &shared, filter.get(), &search.text());
     });
     line.append(&search);
-    bar.append(&line);
-    page.append(&bar);
-
+    page.append(&line);
     fill_tasks(&items, &state, context.filter.get(), &context.query.borrow());
     page.append(&items);
     page.upcast()
@@ -761,32 +773,33 @@ fn projected(points: f64, weight: f64, grade: f64) -> f64 {
     (points + grade * weight) / 100.0
 }
 
-fn course_card(context: &Context, course: &Value) -> gtk4::Box {
+fn course_card(course: &Value) -> gtk4::Box {
     let name = text(course, "subject");
     let average = number(course, "average");
-    let card = card("", "");
-    let line = row_box(16);
-    line.append(&draw::ring(&context.stage, 92, average.unwrap_or(0.0) / 100.0, color_of(name),
-                            average.map_or("—".into(), |a| format!("{a:.0}")), String::new()));
-    let words = column(3);
+    let panel = column(12);
+    panel.add_css_class("panel");
+    let line = row_box(14);
+    line.append(&bar(color_of(name)));
+    let words = column(2);
     words.set_hexpand(true);
     words.set_valign(gtk4::Align::Center);
-    words.append(&label(name, "heading"));
-    words.append(&label(text(course, "outlook"), "muted"));
+    words.append(&short(name, "strong"));
+    words.append(&short(text(course, "outlook"), "muted"));
     line.append(&words);
-    card.append(&line);
+    line.append(&tag(&average.map_or("—".into(), |a| format!("{a:.0}")), "number"));
+    panel.append(&line);
 
     // Simulador: mueve la nota de lo que falta y mira el resultado.
     if let (Some(points), Some(weight), Some(goal)) =
         (number(course, "points"), number(course, "pending"), number(course, "goal"))
         && weight > 0.0
     {
-        let result = label("", "strong");
+        let result = label("", "muted");
         let show = move |result: &gtk4::Label, grade: f64| {
             let total = projected(points, weight, grade);
-            let color = if total + 1e-9 >= goal { "#4ade80" } else { "#ff5c85" };
+            let color = if total + 1e-9 >= goal { GREEN } else { RED };
             result.set_markup(&format!(
-                "Si sacas <b>{grade:.0}</b> en lo que falta: <span foreground=\"{color}\"><b>{total:.1}</b></span>"
+                "Con <b>{grade:.0}</b> en lo que falta terminas en <span foreground=\"{color}\"><b>{total:.1}</b></span>"
             ));
         };
         let start = average.unwrap_or(goal).round();
@@ -796,98 +809,114 @@ fn course_card(context: &Context, course: &Value) -> gtk4::Box {
         scale.add_mark(goal, gtk4::PositionType::Bottom, Some("meta"));
         let target = result.clone();
         scale.connect_value_changed(move |scale| show(&target, scale.value()));
-        card.append(&result);
-        card.append(&scale);
+        panel.append(&result);
+        panel.append(&scale);
     }
-    card
+    panel
+}
+
+fn timetable(state: &Value, now: NaiveDateTime) -> gtk4::Box {
+    let minute = i64::from(now.hour() * 60 + now.minute());
+    let days = row_box(8);
+    days.set_homogeneous(true);
+    for day in 1..=5u32 {
+        let today = now.weekday().number_from_monday() == day;
+        let cells = column(5);
+        cells.append(&label(DAYS[day as usize - 1], if today { "accent" } else { "muted" }));
+        for block in classes(state, day) {
+            let cell = row_box(9);
+            cell.add_css_class("block");
+            if today && minutes(text(block, "start")) <= minute && minute < minutes(text(block, "end")) {
+                cell.add_css_class("live");
+            }
+            cell.append(&bar(if flag(block, "isBreak") { GRAY } else { color_of(text(block, "subject")) }));
+            let words = column(1);
+            words.append(&short(block_name(block), if flag(block, "isBreak") { "muted" } else { "strong" }));
+            let when = format!("{} – {}", text(block, "start"), text(block, "end"));
+            words.append(&short(&when, "num muted"));
+            let room = text(block, "room");
+            cell.set_tooltip_text(Some(&format!("{}\n{when} {room}", block_name(block))));
+            cell.append(&words);
+            cells.append(&cell);
+        }
+        days.append(&cells);
+    }
+    days
 }
 
 pub fn school(context: &Context, state: &Value) -> gtk4::Widget {
-    let now = Local::now().naive_local();
-    let minute = i64::from(now.hour() * 60 + now.minute());
-    let page = column(16);
-
+    let page = column(32);
     if !list(state, "schedule").is_empty() {
-        let week = card("Horario", "tu semana");
-        let days = row_box(8);
-        days.set_homogeneous(true);
-        for day in 1..=5u32 {
-            let today = now.weekday().number_from_monday() == day;
-            let list_day = column(6);
-            list_day.append(&label(DAYS[day as usize - 1], if today { "strong" } else { "muted" }));
-            for block in classes(state, day) {
-                let cell = column(1);
-                cell.add_css_class("block");
-                if !flag(block, "isBreak") {
-                    cell.add_css_class(&format!("c{}", color_index(text(block, "subject"))));
-                }
-                if today && minutes(text(block, "start")) <= minute && minute < minutes(text(block, "end")) {
-                    cell.add_css_class("live");
-                }
-                cell.append(&label(&format!("{} – {}", text(block, "start"), text(block, "end")), "muted"));
-                cell.append(&label(block_name(block), "strong"));
-                if !text(block, "room").is_empty() {
-                    cell.append(&label(text(block, "room"), "muted"));
-                }
-                list_day.append(&cell);
-            }
-            days.append(&list_day);
-        }
-        week.append(&days);
+        let week = section("Horario", None);
+        week.append(&timetable(state, Local::now().naive_local()));
         page.append(&week);
     }
 
     let with_grades = list(state, "grades");
     if !with_grades.is_empty() {
-        let courses = grid();
+        let grades = section("Calificaciones", None);
+        let courses = gtk4::Grid::builder().column_spacing(12).row_spacing(12).column_homogeneous(true).build();
         for (index, course) in with_grades.iter().enumerate() {
-            courses.attach(&course_card(context, course), (index % 2) as i32, (index / 2) as i32, 1, 1);
+            courses.attach(&course_card(course), (index % 2) as i32, (index / 2) as i32, 1, 1);
         }
-        page.append(&courses);
+        grades.append(&courses);
+        page.append(&grades);
     }
 
-    let lower = row_box(16);
-    lower.set_homogeneous(true);
+    let lower = columns();
+    let mut place = 0;
     if !exams(state).is_empty() {
-        let next = card("Exámenes", "próximos");
+        let next = section("Exámenes", None);
+        let rows = column(0);
         for exam in exams(state) {
             let left = days_left(text(exam, "date")).unwrap_or(0);
             let date = NaiveDate::parse_from_str(text(exam, "date"), "%Y-%m-%d").map(date_name).unwrap_or_default();
-            let note = match left { 0 => "Hoy".to_string(), 1 => "Mañana".into(), n => format!("en {n} días") };
-            next.append(&item(&initial(text(exam, "subject")), "#ffb340", text(exam, "subject"),
-                              &format!("{date} · {}", text(exam, "time")), Some(tag(&note, "pill amber"))));
+            let note = match left { 0 => "Hoy".to_string(), 1 => "Mañana".into(), n => format!("{n} días") };
+            rows.append(&item(color_of(text(exam, "subject")), text(exam, "subject"),
+                              &format!("{date} · {}", text(exam, "time")),
+                              Some(tag(&note, if left < 3 { "num amber" } else { "num muted" }))));
         }
-        lower.append(&next);
+        finish(&rows);
+        next.append(&rows);
+        lower.attach(&next, place, 0, 1, 1);
+        place += 1;
     }
     let mut absences: Vec<&Value> = list(state, "absences").iter().collect();
     absences.sort_by(|a, b| number(b, "count").unwrap_or(0.0).total_cmp(&number(a, "count").unwrap_or(0.0)));
     if !absences.is_empty() {
-        let missed = card("Asistencia", "faltas");
+        let missed = section("Faltas", None);
+        let rows = column(0);
         for absence in absences {
-            missed.append(&absence_item(absence));
+            rows.append(&absence_item(absence));
         }
-        lower.append(&missed);
+        finish(&rows);
+        missed.append(&rows);
+        lower.attach(&missed, place, 0, 1, 1);
+        place += 1;
     }
-    if lower.first_child().is_some() {
+    if place > 0 {
         page.append(&lower);
     }
+    if !list(state, "schedule").is_empty() {
+        let flow = section("Horas de clase, dos semanas", Some(tag("punto: entrega o examen", "faint").upcast()));
+        flow.append(&draw::workload(&context.stage, workload(state)));
+        page.append(&flow);
+    }
 
-    // Lo que falta va junto y en pequeño, no en una tarjeta vacía por tema.
+    // Lo que falta va junto y en pequeño, no en un hueco por tema.
     let missing: Vec<(&str, &str)> = [
-        ("schedule", "Horario", "Escuela › Horario › Pegar horario"),
-        ("grades", "Calificaciones", "Escuela › Notas: agrega rubros y aquí simulas tu nota"),
-        ("exams", "Exámenes", "botón + › Examen"),
+        ("schedule", "Horario", "Escuela › menú … › Pegar horario"),
+        ("grades", "Calificaciones", "Escuela › Notas. Con tus rubros, aquí puedes simular la nota final"),
+        ("exams", "Exámenes", "Inicio › botón + › Examen"),
     ].into_iter().filter(|(key, ..)| list(state, key).is_empty()).map(|(_, name, how)| (name, how)).collect();
     if !missing.is_empty() {
-        let guide = card("Por completar en el iPhone", "");
+        let guide = section("Por completar en el iPhone", None);
+        let rows = column(0);
         for (name, how) in missing {
-            let line = row_box(12);
-            let name = tag(name, "strong");
-            name.set_width_chars(14);
-            line.append(&name);
-            line.append(&label(how, "muted"));
-            guide.append(&line);
+            rows.append(&item(GRAY, name, how, None));
         }
+        finish(&rows);
+        guide.append(&rows);
         page.append(&guide);
     }
     page.upcast()
@@ -905,47 +934,51 @@ fn clash<'a>(all: &'a [Moment], index: usize) -> Option<&'a Moment> {
 }
 
 fn moment_row(moment: &Moment, clash: Option<&Moment>) -> gtk4::Box {
-    let line = row_box(12);
-    let when = match moment.kind {
-        Kind::AllDay => "Todo el día".to_string(),
-        Kind::Task => clock_text(moment.start),
-        _ => format!("{} – {}", clock_text(moment.start), clock_text(moment.end)),
-    };
-    let when = tag(&when, "muted");
-    when.set_width_chars(13);
-    line.append(&when);
-    line.append(&colored("●", moment.color, "dot"));
-    let title = label(&moment.title, "strong");
+    let line = row_box(14);
+    line.append(&bar(moment.color));
+    let title = short(&moment.title, "strong");
     title.set_hexpand(true);
     line.append(&title);
     if let Some(other) = clash {
-        let warning = tag("Se cruza", "pill amber");
+        let warning = tag("Se cruza", "amber");
         warning.set_tooltip_text(Some(&format!("Con {} ({} – {})", other.title, clock_text(other.start), clock_text(other.end))));
         line.append(&warning);
     } else if moment.kind == Kind::Task {
-        line.append(&tag("Entrega", "pill red"));
+        line.append(&tag("Entrega", "red"));
     }
+    let when = tag(&match moment.kind {
+        Kind::AllDay => "Todo el día".to_string(),
+        Kind::Task => clock_text(moment.start),
+        _ => format!("{} – {}", clock_text(moment.start), clock_text(moment.end)),
+    }, "num muted");
+    when.set_width_chars(13);
+    when.set_xalign(1.0);
+    line.append(&when);
     line
 }
 
 pub fn agenda(_context: &Context, state: &Value) -> gtk4::Widget {
-    let page = column(16);
+    let page = column(28);
     let today = Local::now().date_naive();
     let all = list(state, "reminders");
     if !all.is_empty() {
-        let reminders = card("Recordatorios", &all.len().to_string());
+        let reminders = section("Recordatorios", None);
+        let rows = column(0);
         for reminder in all {
             let due = local_time(text(reminder, "due")).map(|d| d.date());
-            let detail = due.map_or_else(|| text(reminder, "list").to_string(),
-                                         |d| format!("{} · {}", text(reminder, "list"), relative_day(d)));
-            let late = due.filter(|d| *d < today).map(|_| tag("Atrasado", "pill red"));
-            reminders.append(&item("○", color_of(text(reminder, "list")), text(reminder, "title"), &detail, late));
+            let end = due.map(|d| {
+                let class = if d < today { "red" } else if d == today { "amber" } else { "muted" };
+                tag(&relative_day(d), class)
+            });
+            rows.append(&item(color_of(text(reminder, "list")), text(reminder, "title"), text(reminder, "list"), end));
         }
+        finish(&rows);
+        reminders.append(&rows);
         page.append(&reminders);
     }
 
-    let line = card("Próximos días", "");
-    let mut any = false;
+    let line = section("Próximos días", None);
+    let rows = column(0);
     for offset in 0..45 {
         let day = today + Duration::days(offset);
         let found = moments(state, day);
@@ -953,28 +986,34 @@ pub fn agenda(_context: &Context, state: &Value) -> gtk4::Widget {
         if visible.is_empty() {
             continue;
         }
-        any = true;
-        let row = row_box(14);
-        row.add_css_class("agenda-day");
-        let date = column(0);
-        date.set_size_request(74, -1);
-        date.append(&label(&match offset { 0 => "Hoy".to_string(), 1 => "Mañana".into(), _ => short_day(day) },
-                           if offset < 2 { "strong" } else { "muted" }));
-        date.append(&label(&day.day().to_string(), "daynum"));
-        if day.day() == 1 || offset == 0 {
-            date.append(&label(MONTHS[day.month0() as usize], "muted"));
-        }
+        let row = row_box(18);
+        row.add_css_class("line");
+        let date = row_box(9);
+        date.set_size_request(92, -1);
+        date.set_valign(gtk4::Align::Start);
+        let number = tag(&day.day().to_string(), "number");
+        number.set_width_chars(2);
+        date.append(&number);
+        let words = column(0);
+        words.set_valign(gtk4::Align::Center);
+        words.append(&tag(&if offset == 0 { "hoy".to_string() } else { short_day(day) }, if offset == 0 { "accent" } else { "" }));
+        words.append(&tag(&MONTHS[day.month0() as usize].chars().take(3).collect::<String>(), "faint"));
+        date.append(&words);
         row.append(&date);
-        let events = column(8);
+        let events = column(10);
         events.set_hexpand(true);
         events.set_valign(gtk4::Align::Center);
         for index in visible {
             events.append(&moment_row(&found[index], clash(&found, index)));
         }
         row.append(&events);
-        line.append(&row);
+        rows.append(&row);
     }
-    empty(&line, !any, "Sin eventos. Da permiso de calendario en el iPhone.");
+    finish(&rows);
+    if rows.first_child().is_none() {
+        rows.append(&label("Sin eventos. Da permiso de calendario en el iPhone.", "muted"));
+    }
+    line.append(&rows);
     page.append(&line);
     page.upcast()
 }
@@ -1007,12 +1046,10 @@ fn send(store: &Arc<Store>, files: Vec<PathBuf>) {
 
 fn drop_zone(context: &Context, compact: bool) -> gtk4::Box {
     let store = &context.store;
-    let drop = card("", "");
+    let drop = column(0);
     drop.add_css_class("drop");
-    let inside = column(10);
-    inside.set_valign(gtk4::Align::Center);
-    inside.set_vexpand(compact);
-    let title = label("Suelta archivos para el iPhone", "heading");
+    let inside = column(12);
+    let title = label("Suelta archivos aquí", "muted");
     title.set_xalign(0.5);
     title.set_justify(gtk4::Justification::Center);
     inside.append(&title);
@@ -1035,16 +1072,10 @@ fn drop_zone(context: &Context, compact: bool) -> gtk4::Box {
     choose.set_halign(gtk4::Align::Center);
     inside.append(&choose);
     let waiting = store.listing("para-iphone");
-    if compact {
-        if !waiting.is_empty() {
-            let note = label(&format!("{} por recoger en el iPhone", plural(waiting.len(), "archivo", "archivos")), "muted");
-            note.set_xalign(0.5);
-            inside.append(&note);
-        }
-    } else {
-        for file in waiting.iter().take(8) {
-            inside.append(&item("↑", "#4aa3ff", &file.name, &size_text(file.size), Some(tag("en la bandeja", "pill"))));
-        }
+    if compact && !waiting.is_empty() {
+        let note = label(&format!("{} por recoger en el iPhone", plural(waiting.len(), "archivo", "archivos")), "faint");
+        note.set_xalign(0.5);
+        inside.append(&note);
     }
     drop.append(&inside);
     let target = gtk4::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
@@ -1058,16 +1089,55 @@ fn drop_zone(context: &Context, compact: bool) -> gtk4::Box {
     drop
 }
 
-pub fn files(context: &Context, _state: &Value) -> gtk4::Widget {
-    let page = column(16);
-    let store = &context.store;
-    page.append(&drop_zone(context, false));
+fn file_rows(files: &[store::Entry], color: &str) -> gtk4::Box {
+    let rows = column(0);
+    for file in files.iter().take(20) {
+        rows.append(&item(color, &file.name, "", Some(tag(&size_text(file.size), "num muted"))));
+    }
+    finish(&rows);
+    rows
+}
 
-    let (photos, received) = (store.listing("fotos"), store.listing("archivos"));
-    let inbox = card("Recibido del iPhone", "");
-    empty(&inbox, photos.is_empty() && received.is_empty(), "Nada todavía. En el iPhone: Compartir › Enviar.");
+pub fn files(context: &Context, _state: &Value) -> gtk4::Widget {
+    let page = column(32);
+    let store = &context.store;
+    let send = section("Enviar al iPhone", None);
+    send.append(&drop_zone(context, false));
+    let waiting = store.listing("para-iphone");
+    if !waiting.is_empty() {
+        send.append(&label("Listos para recoger en el iPhone", "muted"));
+        send.append(&file_rows(&waiting, ACCENT));
+    }
+    page.append(&send);
+
+    // Solo se abre la carpeta: abrir un archivo recibido podría ejecutarlo.
+    let folder = |kind: &str| {
+        let path = store.root.join(kind);
+        Some(link("Abrir carpeta", move || open_path(&path)).upcast())
+    };
+    let photos = store.listing("fotos");
+    let gallery = section("Fotos recibidas", folder("fotos"));
+    if photos.is_empty() {
+        gallery.append(&label("Mándalas desde el iPhone, en Compartir.", "muted"));
+    } else {
+        gallery.append(&photo_grid(&photos));
+    }
+    page.append(&gallery);
+
+    let received = store.listing("archivos");
+    let inbox = section("Archivos recibidos", folder("archivos"));
+    if received.is_empty() {
+        inbox.append(&label("Nada todavía.", "muted"));
+    } else {
+        inbox.append(&file_rows(&received, GREEN));
+    }
+    page.append(&inbox);
+    page.upcast()
+}
+
+fn photo_grid(photos: &[store::Entry]) -> gtk4::FlowBox {
     let flow = gtk4::FlowBox::builder().selection_mode(gtk4::SelectionMode::None)
-        .max_children_per_line(7).min_children_per_line(3).column_spacing(10).row_spacing(10).homogeneous(true).build();
+        .max_children_per_line(8).min_children_per_line(3).column_spacing(8).row_spacing(8).homogeneous(true).build();
     for photo in photos.iter().take(28) {
         let Ok(small) = gtk4::gdk_pixbuf::Pixbuf::from_file_at_scale(&photo.path, 280, 280, true) else { continue };
         let format = if small.has_alpha() { gdk::MemoryFormat::R8g8b8a8 } else { gdk::MemoryFormat::R8g8b8 };
@@ -1079,26 +1149,12 @@ pub fn files(context: &Context, _state: &Value) -> gtk4::Widget {
         picture.add_css_class("thumb");
         picture.set_size_request(104, 104);
         let button = gtk4::Button::builder().child(&picture).tooltip_text(&photo.name).build();
-        button.add_css_class("plain");
+        button.add_css_class("thumb");
         let path = photo.path.clone();
         button.connect_clicked(move |_| open_path(&path));
         flow.insert(&button, -1);
     }
-    if !photos.is_empty() {
-        inbox.append(&flow);
-    }
-    for file in received.iter().take(20) {
-        inbox.append(&item("↓", "#4ade80", &file.name, &size_text(file.size), None));
-    }
-    // Solo se abre la carpeta: abrir un archivo recibido podría ejecutarlo.
-    let folders = row_box(8);
-    for (name, kind) in [("Carpeta de fotos", "fotos"), ("Carpeta de archivos", "archivos")] {
-        let path = store.root.join(kind);
-        folders.append(&chip(name, "chip", move || open_path(&path)));
-    }
-    inbox.append(&folders);
-    page.append(&inbox);
-    page.upcast()
+    flow
 }
 
 // ── Vincular ───────────────────────────────────────────────────
@@ -1122,11 +1178,11 @@ fn qr_texture(data: &str) -> Option<gdk::MemoryTexture> {
                                  &glib::Bytes::from_owned(pixels), side * 3))
 }
 
-/// Contenido del menú del iPhone en la cabecera.
+/// Contenido del menú del iPhone en la barra lateral.
 pub fn pair(store: &Store) -> gtk4::Widget {
     let page = column(10);
     let address = format!("{}:{PORT}", store::lan_address());
-    page.append(&label("Vincular el iPhone", "heading"));
+    page.append(&label("Vincular el iPhone", "section"));
     if let Some(texture) = qr_texture(&format!("uranio://pair?host={address}&code={}", store.code)) {
         let picture = gtk4::Picture::for_paintable(&texture);
         picture.set_size_request(230, 230);

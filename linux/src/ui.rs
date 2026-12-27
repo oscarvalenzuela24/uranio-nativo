@@ -1,19 +1,18 @@
-//! La ventana transparente: cristal de la GPU detrás y, encima, cabecera, páginas
-//! y el muelle de pestañas.
+//! La ventana: una sola superficie oscura y translúcida, con barra lateral y página.
+//! El desenfoque de lo que hay detrás lo pone el compositor.
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use chrono::{DateTime, Local, Timelike};
+use chrono::{Local, Timelike};
 use gtk4::prelude::*;
 use gtk4::{gdk, glib};
 use serde_json::{json, Value};
 
 use crate::draw::Stage;
-use crate::glass::{Glass, Pane};
-use crate::pages::{self, column, date_name, label, row_box, tag, Context, PALETTE};
+use crate::pages::{self, column, date_name, label, row_box, tag, Context, COLORS};
 use crate::store::Store;
 
 const PAGES: [(&str, &str); 5] = [
@@ -23,122 +22,113 @@ const PAGES: [(&str, &str); 5] = [
     ("Agenda", "alarm-symbolic"),
     ("Compartir", "folder-symbolic"),
 ];
-const INTRO: f64 = 0.55; // segundos que tarda en entrar una página
+const INTRO: f64 = 0.28; // segundos que tarda en entrar una página
+/// Por debajo de este ancho la barra lateral se queda en iconos.
+const NARROW: i32 = 860;
+const OPACITY: f64 = 0.74;
 
 const CSS: &str = "
-window { background: transparent; color: #f4f5fb; font-family: 'SF Pro Text', Inter, Cantarell, sans-serif; font-size: 13px; }
-label { color: #f4f5fb; text-shadow: 0 1px 2px rgba(0,0,0,.35); }
-label.muted { color: rgba(244,245,252,.80); font-size: 12px; }
-label.over { font-size: 11px; font-weight: 800; letter-spacing: 1.4px; }
-label.title { font-size: 26px; font-weight: 800; letter-spacing: -.4px; }
-label.hero { font-size: 32px; font-weight: 800; letter-spacing: -.8px; }
-label.number { font-size: 30px; font-weight: 800; letter-spacing: -.6px; }
-label.clock { font-size: 24px; font-weight: 300; }
-label.strong { font-weight: 700; }
-label.heading { font-weight: 700; font-size: 15px; }
-label.big-mark { font-size: 30px; }
-label.logo { background: linear-gradient(135deg, #5aa9ff, #7b5cff); border-radius: 13px; padding: 5px 12px; font-weight: 900; font-size: 17px;
-             box-shadow: inset 0 1px 0 rgba(255,255,255,.55), 0 4px 14px rgba(90,120,255,.5); }
-label.pill { background: rgba(120,180,255,.22); color: #cfe4ff; border: 1px solid rgba(170,210,255,.30); border-radius: 20px; padding: 2px 10px; font-size: 11px; font-weight: 700; }
-label.pill.red { background: rgba(255,92,133,.24); color: #ffd0da; border-color: rgba(255,140,170,.4); }
-label.pill.amber { background: rgba(255,179,64,.22); color: #ffe0ad; border-color: rgba(255,200,120,.4); }
-label.avatar { background: rgba(255,255,255,.09); border: 1px solid rgba(255,255,255,.14); border-radius: 13px; padding: 8px; font-weight: 800; }
-.pill-bar { padding: 10px 16px; }
-.dock { padding: 6px; }
-.page { padding: 4px 18px 18px 18px; }
-.card { padding: 18px 20px; }
-.card.slim { padding: 10px 12px; }
-.item { padding: 5px 2px; }
-label.dot { font-size: 9px; }
-label.over-soft { font-size: 11px; font-weight: 700; color: rgba(244,245,252,.62); }
-label.faint { color: rgba(244,245,252,.38); font-size: 12px; }
-label.entry { font-size: 12px; font-weight: 700; }
-label.daynum { font-size: 22px; font-weight: 800; }
-button.sensor { padding: 7px 12px; border-radius: 16px; }
-button.day { padding: 9px 10px; border-radius: 16px; background: rgba(255,255,255,.04); }
-button.day.today { background: rgba(111,180,255,.16); }
-button.day:hover, button.sensor:hover { background: rgba(255,255,255,.12); }
-.agenda-day { padding: 10px 0; border-top: 1px solid rgba(255,255,255,.08); }
-label selection { background: rgba(111,180,255,.35); color: #fff; }
-expander title { font-weight: 700; }
-expander > box { margin-top: 12px; }
-.block { border-radius: 14px; padding: 9px 11px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.09); border-left: 3px solid #6b7089; }
-.block.live { background: rgba(255,255,255,.22); border-color: rgba(255,255,255,.55); }
-.drop { border: 2px dashed rgba(255,255,255,.22); border-radius: 26px; margin: 2px; }
-.drop:drop(active) { border-color: #6fb4ff; background: rgba(111,180,255,.14); }
-button { background: transparent; border: none; box-shadow: none; outline-color: rgba(255,255,255,.6); color: #f4f5fb; border-radius: 22px; padding: 7px 13px; min-height: 20px;
-         transition: all 220ms cubic-bezier(.2,.9,.3,1.3); }
-button:hover { background: rgba(255,255,255,.10); }
-button:active { transform: scale(.96); }
-button.tile, button.tile:hover { padding: 0; background: transparent; border-radius: 26px; }
-button.tile:hover { transform: translateY(-3px); }
-button.plain { padding: 0 6px; border-radius: 16px; }
-button.tab { padding: 10px 17px; border-radius: 22px; font-weight: 600; }
-button.tab:checked, button.tab:checked:hover { background: transparent; }
-button.tab label { text-shadow: none; }
-button.chip { background: rgba(255,255,255,.09); border: 1px solid rgba(255,255,255,.16); }
-button.chip:hover { background: rgba(255,255,255,.18); }
-button.segment { background: rgba(255,255,255,.06); }
-button.segment:checked { background: linear-gradient(135deg, #5aa9ff, #6d5cff); box-shadow: 0 4px 16px rgba(90,120,255,.45); }
-button.solid { background: linear-gradient(135deg, #5aa9ff, #6d5cff); box-shadow: inset 0 1px 0 rgba(255,255,255,.4), 0 6px 18px rgba(90,120,255,.45); padding: 9px 20px; }
-entry { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14); border-radius: 20px; color: #f4f5fb; box-shadow: none; padding: 4px 12px; }
-popover > contents { background: rgba(24,26,40,.97); border: 1px solid rgba(255,255,255,.18); border-radius: 18px; padding: 14px; }
-tooltip { background: rgba(18,20,32,.95); border: 1px solid rgba(255,255,255,.18); border-radius: 12px; }
-scale trough { background: rgba(255,255,255,.14); min-height: 6px; border-radius: 6px; }
-scale highlight { background: linear-gradient(90deg, #5aa9ff, #8b6bff); border-radius: 6px; }
-scale slider { margin: -6px; background: #fff; min-width: 18px; min-height: 18px; border-radius: 18px; box-shadow: 0 2px 8px rgba(0,0,0,.45); }
-scale marks, scale marks label { color: rgba(236,238,250,.55); font-size: 10px; }
-progressbar trough { background: rgba(255,255,255,.12); min-height: 7px; border-radius: 7px; border: none; }
-progressbar progress { background: #4aa3ff; min-height: 7px; border-radius: 7px; border: none; }
-progressbar trough, progressbar progress { min-width: 4px; }
-progressbar.green progress { background: #4ade80; }
-progressbar.amber progress { background: #ffb340; }
-progressbar.red progress { background: #ff5c85; }
-picture.thumb { border-radius: 16px; }
+window { background: transparent; color: #eceef2; font-family: 'SF Pro Text', 'SF Pro Display', Inter, sans-serif; font-size: 13px; }
+label { color: #eceef2; }
+label.muted { color: rgba(236,238,242,.56); font-size: 12px; }
+label.faint { color: rgba(236,238,242,.34); font-size: 12px; }
+label.title { font-size: 24px; font-weight: 700; letter-spacing: -.4px; }
+label.section { font-size: 13px; font-weight: 600; }
+label.hero { font-size: 34px; font-weight: 700; letter-spacing: -.9px; }
+label.count { font-size: 46px; font-weight: 300; letter-spacing: -1.6px; font-feature-settings: 'tnum'; }
+label.number { font-size: 26px; font-weight: 600; letter-spacing: -.6px; font-feature-settings: 'tnum'; }
+label.strong { font-weight: 600; }
+label.num { font-feature-settings: 'tnum'; }
+label.brand { font-size: 15px; font-weight: 700; letter-spacing: -.2px; }
+label.badge { font-size: 11px; font-weight: 600; color: rgba(236,238,242,.56); font-feature-settings: 'tnum'; }
+label.red { color: #f4849a; }
+label.amber { color: #efbb72; }
+label.green { color: #86d4a6; }
+label.accent { color: #8db6ff; }
+label selection { background: rgba(141,182,255,.32); color: #fff; }
+
+.side { padding: 26px 12px 14px 12px; background: rgba(0,0,0,.20); border-right: 1px solid rgba(255,255,255,.06); }
+.head { padding: 30px 36px 14px 36px; }
+.section-head { min-height: 24px; }
+.page { padding: 10px 36px 40px 36px; }
+.rule { min-height: 1px; background: rgba(255,255,255,.075); }
+.bar { min-width: 3px; border-radius: 3px; }
+.dot { min-width: 7px; min-height: 7px; border-radius: 7px; }
+.panel { background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.065); border-radius: 12px; padding: 16px 18px; }
+.line { padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,.06); }
+.line.last { border-bottom-color: transparent; }
+.block { border-radius: 8px; padding: 8px 10px; background: rgba(255,255,255,.04); }
+.block.live { background: rgba(141,182,255,.20); }
+.drop { border: 1px dashed rgba(255,255,255,.18); border-radius: 12px; padding: 20px 18px; }
+.drop:drop(active) { border-color: #8db6ff; background: rgba(141,182,255,.10); }
+
+button { background: transparent; border: none; box-shadow: none; outline-color: rgba(141,182,255,.7); color: #eceef2; border-radius: 8px; padding: 6px 12px; min-height: 20px;
+         transition: background 120ms ease; }
+button:hover { background: rgba(255,255,255,.06); }
+button:active { background: rgba(255,255,255,.10); }
+button.nav { padding: 8px 10px; border-radius: 8px; }
+button.nav image { opacity: .62; }
+button.nav label { font-weight: 500; }
+button.nav:checked { background: rgba(255,255,255,.095); }
+button.nav:checked image { opacity: 1; color: #8db6ff; }
+button.quiet { padding: 6px 8px; }
+button.quiet image { opacity: .55; }
+button.row { padding: 0; border-radius: 0; background: transparent; }
+button.row:hover label.strong { color: #8db6ff; }
+button.day { padding: 12px 10px; border-radius: 0; border-left: 1px solid rgba(255,255,255,.06); }
+button.day.first { border-left-color: transparent; }
+button.day.today { background: rgba(141,182,255,.09); border-radius: 10px; border-left-color: transparent; }
+button.day.after { border-left-color: transparent; }
+button.chip { background: rgba(255,255,255,.07); font-weight: 500; }
+button.chip:hover { background: rgba(255,255,255,.12); }
+button.more { padding: 0; font-weight: 500; }
+button.more label { color: #8db6ff; }
+button.more:hover { background: transparent; }
+button.more:hover label { color: #b6d0ff; }
+button.segment { padding: 5px 13px; border-radius: 7px; font-weight: 500; }
+button.segment label { color: rgba(236,238,242,.62); }
+button.segment:checked { background: rgba(255,255,255,.13); }
+button.segment:checked label { color: #fff; }
+.segments { background: rgba(255,255,255,.05); border-radius: 9px; padding: 2px; }
+button.solid { background: #eceef2; font-weight: 600; padding: 7px 16px; }
+button.solid label { color: #14161b; }
+button.solid:hover { background: #fff; }
+button.thumb { padding: 0; border-radius: 10px; }
+entry { background: rgba(255,255,255,.05); border: 1px solid transparent; border-radius: 9px; color: #eceef2; box-shadow: none; outline: none; padding: 3px 10px; min-height: 26px; }
+entry:focus-within { border-color: rgba(141,182,255,.6); }
+popover > contents { background: rgba(27,29,35,.98); border: 1px solid rgba(255,255,255,.10); border-radius: 14px; padding: 16px; box-shadow: 0 16px 40px rgba(0,0,0,.45); }
+popover > arrow { background: transparent; border: none; }
+tooltip { background: rgba(27,29,35,.98); border: 1px solid rgba(255,255,255,.10); border-radius: 8px; }
+scale trough { background: rgba(255,255,255,.12); min-height: 4px; border-radius: 4px; }
+scale highlight { background: #8db6ff; border-radius: 4px; }
+scale slider { margin: -6px; background: #fff; min-width: 16px; min-height: 16px; border-radius: 16px; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
+scale marks, scale marks label { color: rgba(236,238,242,.45); font-size: 10px; }
+progressbar trough { background: rgba(255,255,255,.09); min-height: 4px; min-width: 4px; border-radius: 4px; border: none; }
+progressbar progress { background: #8db6ff; min-height: 4px; min-width: 4px; border-radius: 4px; border: none; }
+progressbar.green progress { background: #86d4a6; }
+progressbar.amber progress { background: #efbb72; }
+progressbar.red progress { background: #f4849a; }
+expander title { font-weight: 600; }
+picture.thumb { border-radius: 10px; }
 scrollbar { background: transparent; }
+scrollbar slider { background: rgba(255,255,255,.18); min-width: 5px; }
 ";
-
-/// Muelle: la cabeza va deprisa y la estela la alcanza, así la gota se estira.
-#[derive(Default, Clone, Copy)]
-struct Spring {
-    x: f64,
-    speed: f64,
-}
-
-impl Spring {
-    fn step(&mut self, target: f64, stiffness: f64, damping: f64, dt: f64) -> bool {
-        // En pasos pequeños para que no se dispare si un cuadro tarda.
-        for _ in 0..4 {
-            self.speed += ((target - self.x) * stiffness - self.speed * damping) * dt / 4.0;
-            self.x += self.speed * dt / 4.0;
-        }
-        (self.x - target).abs() < 0.3 && self.speed.abs() < 2.0
-    }
-}
 
 struct Shell {
     store: Arc<Store>,
     window: gtk4::ApplicationWindow,
-    area: gtk4::GLArea,
-    glass: RefCell<Option<Glass>>,
-    bars: RefCell<Vec<gtk4::Widget>>,
-    tabs: RefCell<Vec<gtk4::ToggleButton>>,
+    nav: RefCell<Vec<(gtk4::ToggleButton, gtk4::Label)>>,
+    /// Los textos de la barra lateral, que se esconden en ventanas estrechas.
+    words: RefCell<Vec<gtk4::Widget>>,
+    side: RefCell<Option<gtk4::Box>>,
     scroll: gtk4::ScrolledWindow,
-    /// El contenido (el `ScrolledWindow` lo envuelve en un `Viewport`).
-    content: RefCell<Option<gtk4::Widget>>,
     page: Cell<usize>,
-    stage: RefCell<Stage>,
     title: gtk4::Label,
-    subtitle: gtk4::Label,
-    clock: gtk4::Label,
     status: gtk4::Label,
+    signal: gtk4::Box,
+    tint: gtk4::CssProvider,
     settings: RefCell<Value>,
     seen: RefCell<String>,
-    mouse: Cell<(f32, f32)>,
-    /// Posición y ancho de la gota: cabeza y estela.
-    drop: Cell<[Spring; 4]>,
-    started: Cell<i64>,
-    ticking: Cell<bool>,
     filter: Rc<Cell<usize>>,
     query: Rc<RefCell<String>>,
 }
@@ -157,105 +147,12 @@ fn settings_file() -> PathBuf {
 }
 
 impl Shell {
-    fn bounds(&self, widget: &impl IsA<gtk4::Widget>) -> Option<[f32; 4]> {
-        let r = widget.compute_bounds(&self.area)?;
-        Some([r.x(), r.y(), r.width(), r.height()])
+    fn opacity(&self) -> f64 {
+        self.settings.borrow().get("opacidad").and_then(Value::as_f64).unwrap_or(OPACITY)
     }
 
-    fn density(&self) -> f32 {
-        self.settings.borrow().get("opacidad").and_then(Value::as_f64).unwrap_or(0.28) as f32
-    }
-
-    /// Junta los paneles que hay ahora mismo en pantalla.
-    fn panes(&self) -> Vec<Pane> {
-        let mut panes = Vec::new();
-        let plain = |rect, radius, clip, alpha| Pane { rect, radius, clip, alpha, ..Pane::default() };
-        for bar in self.bars.borrow().iter() {
-            if let Some(rect) = self.bounds(bar) {
-                panes.push(plain(rect, 30.0, None, 1.0));
-            }
-        }
-        if let Some(rect) = self.tabs.borrow().first().and_then(|tab| self.bounds(tab)) {
-            let [lead_x, lead_w, trail_x, trail_w] = self.drop.get().map(|s| s.x as f32);
-            panes.push(Pane {
-                rect: [lead_x, rect[1], lead_w, rect[3]],
-                trail: [trail_x, rect[1] + 4.0, trail_w, rect[3] - 8.0],
-                radius: 24.0,
-                alpha: 1.0,
-                accent: true,
-                clip: None,
-            });
-        }
-        if let (Some(view), Some(page)) = (self.bounds(&self.scroll), self.scroll.child()) {
-            let alpha = self.stage.borrow().progress.get().min(1.0) as f32;
-            let mut waiting = vec![page];
-            while let Some(widget) = waiting.pop() {
-                if widget.has_css_class("card") {
-                    if let Some(rect) = self.bounds(&widget) {
-                        panes.push(plain(rect, 26.0, Some(view), alpha));
-                    }
-                    continue;
-                }
-                let mut child = widget.first_child();
-                while let Some(found) = child {
-                    child = found.next_sibling();
-                    waiting.push(found);
-                }
-            }
-        }
-        panes
-    }
-
-    /// Mueve la gota y la entrada de la página hasta que todo se asienta.
-    fn animate(self: &Rc<Self>) {
-        if self.ticking.replace(true) {
-            return;
-        }
-        let weak = Rc::downgrade(self);
-        let last = Cell::new(0i64);
-        self.area.add_tick_callback(move |_, clock| {
-            let Some(shell) = weak.upgrade() else { return glib::ControlFlow::Break };
-            let now = clock.frame_time();
-            let previous = last.replace(now);
-            let dt = if previous == 0 { 1.0 / 60.0 } else { ((now - previous) as f64 / 1e6).min(0.05) };
-            if shell.started.get() == 0 {
-                shell.started.set(now);
-            }
-
-            let elapsed = ((now - shell.started.get()) as f64 / 1e6 / INTRO).min(1.0);
-            let eased = 1.0 - (1.0 - elapsed).powi(3);
-            let stage = shell.stage.borrow().clone();
-            stage.progress.set(eased);
-            if let Some(page) = shell.content.borrow().as_ref() {
-                page.set_opacity(eased);
-                page.set_margin_top(((1.0 - eased) * 28.0).round() as i32);
-            }
-            for area in stage.areas.borrow().iter() {
-                area.queue_draw();
-            }
-
-            let mut settled = true;
-            if let Some(rect) = shell.tabs.borrow().get(shell.page.get()).and_then(|tab| shell.bounds(tab)) {
-                let (x, width) = (f64::from(rect[0]), f64::from(rect[2]));
-                let mut drop = shell.drop.get();
-                if drop[1].x == 0.0 {
-                    drop = [x, width, x, width].map(|x| Spring { x, speed: 0.0 });
-                }
-                settled &= drop[0].step(x, 420.0, 30.0, dt);
-                settled &= drop[1].step(width, 420.0, 30.0, dt);
-                settled &= drop[2].step(x, 150.0, 21.0, dt);
-                settled &= drop[3].step(width, 150.0, 21.0, dt);
-                shell.drop.set(drop);
-            } else {
-                settled = false;
-            }
-            shell.area.queue_render();
-            if settled && elapsed >= 1.0 {
-                shell.ticking.set(false);
-                return glib::ControlFlow::Break;
-            }
-            glib::ControlFlow::Continue
-        });
+    fn paint(&self) {
+        self.tint.load_from_string(&format!(".surface {{ background: rgba(17,19,24,{:.2}); }}", self.opacity()));
     }
 
     /// Algo que, al cambiar, obliga a redibujar la página.
@@ -293,32 +190,27 @@ impl Shell {
             _ => pages::files(&context, &state),
         };
         content.add_css_class("page");
-        if entering {
-            content.set_opacity(0.0);
-        }
-        self.stage.replace(stage);
         let position = self.scroll.vadjustment().value();
         self.scroll.set_child(Some(&content));
-        self.content.replace(Some(content.clone()));
         let adjustment = self.scroll.vadjustment();
         glib::idle_add_local_once(move || adjustment.set_value(position));
-
-        let hour = Local::now().hour();
-        let greeting = if hour < 12 { "Buenos días" } else if hour < 19 { "Buenas tardes" } else { "Buenas noches" };
-        self.title.set_label(if index == 0 { greeting } else { PAGES[index].0 });
-        self.subtitle.set_label(&date_name(Local::now().date_naive()));
-        let synced = state.get("syncedAt").and_then(Value::as_i64)
-            .and_then(|t| DateTime::from_timestamp(t, 0))
-            .map(|t| t.with_timezone(&Local).format("● iPhone %d/%m %H:%M").to_string());
-        self.status.set_label(synced.as_deref().unwrap_or("○ Vincular iPhone"));
         if entering {
-            self.started.set(0);
-            self.animate();
+            enter(&content, stage);
         }
+
+        // En Inicio la fecha dice más que el nombre de la página.
+        let date = date_name(Local::now().date_naive());
+        self.title.set_label(&if index == 0 { date[..1].to_uppercase() + &date[1..] } else { PAGES[index].0.into() });
+        for ((_, badge), count) in self.nav.borrow().iter().zip(pages::badges(&self.store, &state)) {
+            badge.set_label(&if count == 0 { String::new() } else { count.to_string() });
+        }
+        let (text, color) = pages::sync_text(&state);
+        self.status.set_label(&text);
+        self.signal.set_css_classes(&["dot", &pages::color_class(color)]);
     }
 
     fn go(self: &Rc<Self>, index: usize) {
-        for (page, button) in self.tabs.borrow().iter().enumerate() {
+        for (page, (button, _)) in self.nav.borrow().iter().enumerate() {
             button.set_active(page == index);
         }
         if self.page.replace(index) != index {
@@ -326,33 +218,33 @@ impl Shell {
             self.render(true);
         }
     }
-
-    fn tick_clock(&self) {
-        self.clock.set_label(&Local::now().format("%H:%M").to_string());
-    }
 }
 
-fn header(shell: &Rc<Shell>) -> gtk4::Widget {
-    let bar = |children: &[&gtk4::Widget]| {
-        let pill = row_box(12);
-        pill.add_css_class("pill-bar");
-        pill.set_valign(gtk4::Align::Center);
-        for child in children {
-            pill.append(*child);
+/// La página aparece y sus gráficas crecen a la vez.
+fn enter(content: &gtk4::Widget, stage: Stage) {
+    content.set_opacity(0.0);
+    let started = Cell::new(0i64);
+    content.add_tick_callback(move |content, clock| {
+        let now = clock.frame_time();
+        if started.get() == 0 {
+            started.set(now);
         }
-        shell.bars.borrow_mut().push(pill.clone().upcast());
-        pill
-    };
-    let words = column(0);
-    words.append(&shell.title);
-    words.append(&shell.subtitle);
-    let logo = tag("U", "logo");
-    let left = bar(&[logo.upcast_ref(), words.upcast_ref()]);
+        let elapsed = ((now - started.get()) as f64 / 1e6 / INTRO).min(1.0);
+        let eased = 1.0 - (1.0 - elapsed).powi(3);
+        stage.progress.set(eased);
+        content.set_opacity(eased);
+        for area in stage.areas.borrow().iter() {
+            area.queue_draw();
+        }
+        if elapsed < 1.0 { glib::ControlFlow::Continue } else { glib::ControlFlow::Break }
+    });
+}
 
+fn opacity_menu(shell: &Rc<Shell>) -> gtk4::MenuButton {
     let adjust = column(8);
-    adjust.append(&label("Opacidad del cristal", "muted"));
-    let scale = gtk4::Scale::with_range(gtk4::Orientation::Horizontal, 0.15, 0.90, 0.01);
-    scale.set_value(f64::from(shell.density()));
+    adjust.append(&label("Opacidad del fondo", "muted"));
+    let scale = gtk4::Scale::with_range(gtk4::Orientation::Horizontal, 0.30, 1.0, 0.01);
+    scale.set_value(shell.opacity());
     scale.set_size_request(230, -1);
     let weak = Rc::downgrade(shell);
     scale.connect_value_changed(move |scale| {
@@ -363,95 +255,93 @@ fn header(shell: &Rc<Shell>) -> gtk4::Widget {
             let _ = std::fs::create_dir_all(folder);
         }
         let _ = std::fs::write(file, shell.settings.borrow().to_string());
-        shell.area.queue_render();
+        shell.paint();
     });
     adjust.append(&scale);
     let popover = gtk4::Popover::builder().child(&adjust).build();
-    let menu = gtk4::MenuButton::builder().icon_name("preferences-system-symbolic").popover(&popover).build();
-    // El QR se crea al abrir el menú: la dirección de la PC puede haber cambiado.
-    let link = gtk4::MenuButton::builder().child(&shell.status).tooltip_text("Vincular el iPhone").build();
-    let store = shell.store.clone();
-    link.set_create_popup_func(move |link| {
-        link.set_popover(Some(&gtk4::Popover::builder().child(&pages::pair(&store)).build()));
-    });
-    let close = gtk4::Button::from_icon_name("window-close-symbolic");
-    let window = shell.window.clone();
-    close.connect_clicked(move |_| window.close());
-    let right = bar(&[link.upcast_ref(), shell.clock.upcast_ref(), menu.upcast_ref(), close.upcast_ref()]);
-
-    let line = row_box(16);
-    line.set_margin_start(18);
-    line.set_margin_end(18);
-    line.set_margin_top(28); // deja libre el notch
-    line.set_margin_bottom(12);
-    left.set_hexpand(true);
-    left.set_halign(gtk4::Align::Start);
-    line.append(&left);
-    line.append(&right);
-    gtk4::WindowHandle::builder().child(&line).build().upcast()
+    let menu = gtk4::MenuButton::builder().icon_name("preferences-system-symbolic").popover(&popover)
+        .tooltip_text("Apariencia").css_classes(["quiet"]).build();
+    menu.set_valign(gtk4::Align::Center);
+    menu
 }
 
-fn dock(shell: &Rc<Shell>) -> gtk4::Box {
-    let dock = row_box(4);
-    dock.add_css_class("dock");
-    dock.set_halign(gtk4::Align::Center);
-    dock.set_margin_top(10);
-    dock.set_margin_bottom(16);
+fn sidebar(shell: &Rc<Shell>) -> gtk4::Widget {
+    let side = column(2);
+    side.add_css_class("side");
+    side.set_width_request(200);
+    shell.side.replace(Some(side.clone()));
+    let brand = tag("Uranio", "brand");
+    brand.set_margin_start(10);
+    brand.set_margin_bottom(18);
+    side.append(&brand);
+    shell.words.borrow_mut().push(brand.upcast());
+
     for (index, (name, icon)) in PAGES.iter().enumerate() {
-        let inner = row_box(8);
+        let inner = row_box(11);
         inner.append(&gtk4::Image::from_icon_name(icon));
-        inner.append(&gtk4::Label::new(Some(name)));
+        let words = row_box(8);
+        words.set_hexpand(true);
+        let name_label = tag(name, "");
+        name_label.set_hexpand(true);
+        let badge = tag("", "badge");
+        words.append(&name_label);
+        words.append(&badge);
+        inner.append(&words);
+        shell.words.borrow_mut().push(words.upcast());
         let button = gtk4::ToggleButton::builder()
             .child(&inner)
-            .tooltip_text(format!("Ctrl+{}", index + 1))
+            .tooltip_text(format!("{name} · Ctrl+{}", index + 1))
             .active(index == 0)
+            .css_classes(["nav"])
             .build();
-        button.add_css_class("tab");
         let weak = Rc::downgrade(shell);
         button.connect_clicked(move |_| {
             if let Some(shell) = weak.upgrade() {
                 shell.go(index);
             }
         });
-        dock.append(&button);
-        shell.tabs.borrow_mut().push(button);
+        side.append(&button);
+        shell.nav.borrow_mut().push((button, badge));
     }
-    shell.bars.borrow_mut().push(dock.clone().upcast());
-    dock
+    let space = column(0);
+    space.set_vexpand(true);
+    side.append(&space);
+
+    // El QR se crea al abrir el menú: la dirección de la PC puede haber cambiado.
+    let inner = row_box(11);
+    shell.signal.set_valign(gtk4::Align::Center);
+    shell.signal.set_margin_start(4);
+    shell.signal.set_margin_end(5);
+    inner.append(&shell.signal);
+    let words = column(0);
+    words.append(&tag("iPhone", "strong"));
+    words.append(&shell.status);
+    inner.append(&words);
+    shell.words.borrow_mut().push(words.upcast());
+    let link = gtk4::MenuButton::builder().child(&inner).tooltip_text("Vincular el iPhone")
+        .direction(gtk4::ArrowType::Up).css_classes(["quiet"]).build();
+    let store = shell.store.clone();
+    link.set_create_popup_func(move |link| {
+        link.set_popover(Some(&gtk4::Popover::builder().child(&pages::pair(&store)).build()));
+    });
+    side.append(&link);
+    gtk4::WindowHandle::builder().child(&side).build().upcast()
 }
 
-fn connect_glass(shell: &Rc<Shell>) {
-    let weak = Rc::downgrade(shell);
-    shell.area.connect_realize(move |area| {
-        let Some(shell) = weak.upgrade() else { return };
-        area.make_current();
-        let es = area.context().is_some_and(|context| context.uses_es());
-        match Glass::new(es) {
-            Ok(glass) => *shell.glass.borrow_mut() = Some(glass),
-            Err(error) => eprintln!("cristal no disponible: {error}"),
-        }
-        // Tras cada reacomodo (tamaño, desplazamiento, contenido) los paneles se recalculan.
-        if let Some(clock) = area.frame_clock() {
-            let weak = Rc::downgrade(&shell);
-            clock.connect_layout(move |_| {
-                if let Some(shell) = weak.upgrade() {
-                    shell.area.queue_render();
-                }
-            });
-        }
-    });
-    let weak = Rc::downgrade(shell);
-    shell.area.connect_render(move |area, _| {
-        if let Some(shell) = weak.upgrade()
-            && let Some(glass) = shell.glass.borrow().as_ref()
-        {
-            let scale = area.native().and_then(|n| n.surface()).map_or(f64::from(area.scale_factor()), |s| s.scale());
-            let pixels = |size: i32| (f64::from(size) * scale).round() as i32;
-            glass.draw((pixels(area.width()), pixels(area.height())), scale as f32, shell.mouse.get(),
-                       shell.density(), &shell.panes());
-        }
-        glib::Propagation::Stop
-    });
+fn header(shell: &Rc<Shell>) -> gtk4::Widget {
+    let line = row_box(12);
+    line.add_css_class("head");
+    let words = column(2);
+    words.set_hexpand(true);
+    words.append(&shell.title);
+    line.append(&words);
+    line.append(&opacity_menu(shell));
+    let close = gtk4::Button::builder().icon_name("window-close-symbolic").tooltip_text("Cerrar")
+        .css_classes(["quiet"]).valign(gtk4::Align::Center).build();
+    let window = shell.window.clone();
+    close.connect_clicked(move |_| window.close());
+    line.append(&close);
+    gtk4::WindowHandle::builder().child(&line).build().upcast()
 }
 
 fn build(app: &gtk4::Application, store: Arc<Store>) {
@@ -461,17 +351,20 @@ fn build(app: &gtk4::Application, store: Arc<Store>) {
         settings.set_gtk_theme_name(Some("Default"));
         settings.set_gtk_application_prefer_dark_theme(true);
     }
-    let subjects: String =
-        PALETTE.iter().enumerate().map(|(i, c)| format!(".block.c{i} {{ border-left-color: {c}; }}\n")).collect();
+    let colors: String =
+        COLORS.iter().map(|c| format!(".{} {{ background-color: {c}; }}\n", pages::color_class(c))).collect();
     let css = gtk4::CssProvider::new();
-    css.load_from_string(&format!("{CSS}{subjects}"));
-    gtk4::style_context_add_provider_for_display(&display, &css, gtk4::STYLE_PROVIDER_PRIORITY_USER + 1);
+    css.load_from_string(&format!("{CSS}{colors}"));
+    let tint = gtk4::CssProvider::new();
+    for provider in [&css, &tint] {
+        gtk4::style_context_add_provider_for_display(&display, provider, gtk4::STYLE_PROVIDER_PRIORITY_USER + 1);
+    }
 
     let window = gtk4::ApplicationWindow::builder()
         .application(app)
         .title("Uranio")
         .decorated(false)
-        .default_width(1180)
+        .default_width(1240)
         .default_height(860)
         .build();
     let settings: Value = std::fs::read(settings_file())
@@ -482,60 +375,54 @@ fn build(app: &gtk4::Application, store: Arc<Store>) {
     let shell = Rc::new(Shell {
         store,
         window: window.clone(),
-        area: gtk4::GLArea::new(),
-        glass: RefCell::new(None),
-        bars: RefCell::new(Vec::new()),
-        tabs: RefCell::new(Vec::new()),
+        nav: RefCell::default(),
+        words: RefCell::default(),
+        side: RefCell::default(),
         scroll: gtk4::ScrolledWindow::builder()
             .hscrollbar_policy(gtk4::PolicyType::Never)
             .vexpand(true)
             .build(),
-        content: RefCell::new(None),
         page: Cell::new(0),
-        stage: RefCell::new(Stage::default()),
         title: label("", "title"),
-        subtitle: label("", "muted"),
-        clock: tag("", "clock"),
         status: tag("", "muted"),
+        signal: column(0),
+        tint,
         settings: RefCell::new(settings),
-        seen: RefCell::new(String::new()),
-        mouse: Cell::new((-4000.0, -4000.0)),
-        drop: Cell::new([Spring::default(); 4]),
-        started: Cell::new(0),
-        ticking: Cell::new(false),
+        seen: RefCell::default(),
         filter: Rc::default(),
         query: Rc::default(),
     });
+    shell.paint();
 
-    let content = column(0);
-    content.append(&header(&shell));
-    content.append(&shell.scroll);
-    content.append(&dock(&shell));
+    let main = column(0);
+    main.set_hexpand(true);
+    main.append(&header(&shell));
+    main.append(&shell.scroll);
+    let content = row_box(0);
+    content.add_css_class("surface");
+    content.append(&sidebar(&shell));
+    content.append(&main);
+    window.set_child(Some(&content));
 
-    // El cristal va debajo; los widgets mandan en el tamaño.
-    let overlay = gtk4::Overlay::new();
-    overlay.set_child(Some(&shell.area));
-    overlay.add_overlay(&content);
-    overlay.set_measure_overlay(&content, true);
-    window.set_child(Some(&overlay));
-
-    let motion = gtk4::EventControllerMotion::new();
-    motion.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    // El ancho lo decide el compositor: la barra se adapta a lo que toque.
     let weak = Rc::downgrade(&shell);
-    motion.connect_motion(move |_, x, y| {
-        if let Some(shell) = weak.upgrade() {
-            shell.mouse.set((x as f32, y as f32));
-            shell.area.queue_render();
+    let wide = Cell::new(None);
+    shell.scroll.hadjustment().connect_page_size_notify(move |_| {
+        let Some(shell) = weak.upgrade() else { return };
+        let roomy = shell.window.width() >= NARROW;
+        if wide.replace(Some(roomy)) == Some(roomy) {
+            return;
         }
+        // Fuera del reparto de tamaños en curso.
+        glib::idle_add_local_once(move || {
+            for words in shell.words.borrow().iter() {
+                words.set_visible(roomy);
+            }
+            if let Some(side) = shell.side.borrow().as_ref() {
+                side.set_width_request(if roomy { 200 } else { -1 });
+            }
+        });
     });
-    let weak = Rc::downgrade(&shell);
-    motion.connect_leave(move |_| {
-        if let Some(shell) = weak.upgrade() {
-            shell.mouse.set((-4000.0, -4000.0));
-            shell.area.queue_render();
-        }
-    });
-    overlay.add_controller(motion);
 
     let keys = gtk4::EventControllerKey::new();
     let weak = Rc::downgrade(&shell);
@@ -551,20 +438,18 @@ fn build(app: &gtk4::Application, store: Arc<Store>) {
     });
     window.add_controller(keys);
 
-    connect_glass(&shell);
-    shell.tick_clock();
     shell.render(true);
     window.present();
+    // Sin un control enfocado de entrada, para que no salga marcado.
+    gtk4::prelude::GtkWindowExt::set_focus(&window, None::<&gtk4::Widget>);
 
     // Lo que llegue del iPhone aparece solo.
-    let timer = shell.clone();
     glib::timeout_add_seconds_local(2, move || {
-        if !timer.window.is_visible() {
+        if !shell.window.is_visible() {
             return glib::ControlFlow::Break;
         }
-        timer.tick_clock();
-        if *timer.seen.borrow() != timer.key() {
-            timer.render(false);
+        if *shell.seen.borrow() != shell.key() {
+            shell.render(false);
         }
         glib::ControlFlow::Continue
     });
