@@ -37,6 +37,18 @@ final class AgendaStore {
         }
     }
 
+    /// Marca el recordatorio como hecho en la app Recordatorios.
+    func complete(_ id: String) {
+        guard let reminder = store.calendarItem(withIdentifier: id) as? EKReminder else { return }
+        reminder.isCompleted = true
+        do {
+            try store.save(reminder, commit: true)
+            reminders.removeAll { $0.id == id }
+        } catch {
+            reminder.isCompleted = false
+        }
+    }
+
     private nonisolated static func pendingReminders(_ store: EKEventStore) async -> [ReminderItem] {
         let predicate = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)
         return await withCheckedContinuation { continuation in
@@ -60,9 +72,17 @@ private struct DaySection: Identifiable {
 
 struct AgendaView: View {
     @Environment(AgendaStore.self) private var agenda
+    @State private var calendar: String?
+    @State private var expanded: String?
+    @State private var completed = 0
+
+    private var calendars: [String] {
+        Array(Set(agenda.events.map(\.calendar))).sorted()
+    }
 
     private var days: [DaySection] {
-        Dictionary(grouping: agenda.events) { Calendar.current.startOfDay(for: $0.start) }
+        let shown = agenda.events.filter { calendar == nil || $0.calendar == calendar }
+        return Dictionary(grouping: shown) { Calendar.current.startOfDay(for: $0.start) }
             .map { DaySection(id: $0.key, events: $0.value) }
             .sorted { $0.id < $1.id }
     }
@@ -83,9 +103,10 @@ struct AgendaView: View {
                             SectionTitle(text: "Recordatorios")
                             reminders
                         }
+                        if calendars.count > 1 { chips }
                         ForEach(days) { day in
                             SectionTitle(text: title(day.id))
-                            card(day)
+                            card(day).scrollPop()
                         }
                     }
                     .padding(.horizontal)
@@ -93,6 +114,8 @@ struct AgendaView: View {
                 .refreshable { await agenda.load(ask: false) }
             }
             .navigationTitle("Agenda")
+            .sensoryFeedback(.success, trigger: completed)
+            .sensoryFeedback(.selection, trigger: calendar)
             .task { await agenda.load(ask: false) }
         }
     }
@@ -103,11 +126,51 @@ struct AgendaView: View {
         return day.formatted(.dateTime.weekday(.wide).day().month(.wide)).capitalized
     }
 
+    private var chips: some View {
+        ScrollView(.horizontal) {
+            GlassEffectContainer {
+                HStack {
+                    chip("Todos", nil)
+                    ForEach(calendars, id: \.self) { name in chip(name, name) }
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+    }
+
+    private func chip(_ label: String, _ value: String?) -> some View {
+        let selected = calendar == value
+        let glass = selected ? Glass.regular.tint(.blue.opacity(0.7)) : Glass.regular
+        return Button {
+            withAnimation(.bouncy) { calendar = value }
+        } label: {
+            Text(label)
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 9)
+                .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(glass.interactive(), in: .capsule)
+    }
+
     private var reminders: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(agenda.reminders) { reminder in
                 HStack {
-                    Image(systemName: "circle").foregroundStyle(Theme.color(reminder.list))
+                    Button {
+                        completed += 1
+                        withAnimation(.bouncy) { agenda.complete(reminder.id) }
+                    } label: {
+                        Image(systemName: "circle")
+                            .font(.title3)
+                            .foregroundStyle(Theme.color(reminder.list))
+                            .frame(width: 32, height: 32)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Completar")
                     Text(reminder.title).font(.subheadline)
                     Spacer()
                     if let due = reminder.due { DuePill(due: due) }
@@ -120,16 +183,39 @@ struct AgendaView: View {
     private func card(_ day: DaySection) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(day.events) { event in
-                HStack(spacing: 12) {
-                    Capsule().fill(Theme.color(event.calendar)).frame(width: 4, height: 34)
-                    VStack(alignment: .leading) {
-                        Text(event.title).font(.subheadline.weight(.semibold))
-                        Text(event.allDay ? "Todo el día" : "\(event.start.formatted(date: .omitted, time: .shortened)) – \(event.end.formatted(date: .omitted, time: .shortened))")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
+                row(event)
             }
         }
         .card()
+    }
+
+    /// Al tocarlo se despliegan el calendario y cuánto falta.
+    private func row(_ event: EventItem) -> some View {
+        let open = expanded == event.id
+        var time = "Todo el día"
+        if !event.allDay {
+            let from = event.start.formatted(date: .omitted, time: .shortened)
+            let to = event.end.formatted(date: .omitted, time: .shortened)
+            time = "\(from) – \(to)"
+        }
+        return HStack(spacing: 12) {
+            Capsule().fill(Theme.color(event.calendar).gradient).frame(width: 4)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(event.title).font(.subheadline.weight(.semibold)).lineLimit(open ? nil : 1)
+                Text(time).font(.caption).foregroundStyle(.secondary)
+                if open {
+                    HStack {
+                        Pill(text: event.calendar, color: Theme.color(event.calendar))
+                        Pill(text: event.start.formatted(.relative(presentation: .named)), color: .cyan)
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .contentShape(.rect)
+        .onTapGesture {
+            withAnimation(.bouncy) { expanded = open ? nil : event.id }
+        }
     }
 }

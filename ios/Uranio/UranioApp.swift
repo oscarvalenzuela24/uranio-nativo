@@ -76,20 +76,28 @@ struct RootView: View {
 }
 
 struct ShareView: View {
+    @Namespace private var zoom
+
     var body: some View {
         NavigationStack {
             ZStack {
                 Aurora()
                 ScrollView {
                     VStack(spacing: 14) {
-                        NavigationLink { PhotosView() } label: {
+                        NavigationLink { PhotosView().navigationTransition(.zoom(sourceID: "fotos", in: zoom)) } label: {
                             tile("Fotos", "Manda fotos y videos a tu PC", "photo.stack.fill", .pink)
+                                .matchedTransitionSource(id: "fotos", in: zoom)
+                                .appear(0)
                         }
-                        NavigationLink { FilesView() } label: {
+                        NavigationLink { FilesView().navigationTransition(.zoom(sourceID: "archivos", in: zoom)) } label: {
                             tile("Archivos", "Enviar y recibir", "folder.fill", .blue)
+                                .matchedTransitionSource(id: "archivos", in: zoom)
+                                .appear(0.08)
                         }
-                        NavigationLink { PCView() } label: {
+                        NavigationLink { PCView().navigationTransition(.zoom(sourceID: "pc", in: zoom)) } label: {
                             tile("Tu PC", "Vincular con QR", "desktopcomputer", .cyan)
+                                .matchedTransitionSource(id: "pc", in: zoom)
+                                .appear(0.16)
                         }
                     }
                     .buttonStyle(.plain)
@@ -110,7 +118,7 @@ struct ShareView: View {
             Spacer()
             Image(systemName: "chevron.right").foregroundStyle(.secondary)
         }
-        .frame(minHeight: 84)
-        .card(color)
+        .frame(minHeight: 110)
+        .card(color, touch: true)
     }
 }
